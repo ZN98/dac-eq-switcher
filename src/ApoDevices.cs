@@ -28,6 +28,10 @@ namespace DacEqSwitcher
                      Sfx = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},5", Mfx = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},6",
                      Efx = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},7";
         static readonly string[] AllFx = { Lfx, Gfx, Sfx, Mfx, Efx };
+        static readonly string[] MultiFx = { "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},13", "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},14", "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},15" };
+        const string CombinedDevice = "{b3f8fa53-0004-438e-9003-51a46e139bfc},41";
+        const string FxTitle = "{b725f130-47ef-101a-a5f1-02608c9eebac},10";
+        const string ApoRegistration = @"SOFTWARE\Classes\AudioEngine\AudioProcessingObjects", Clsid = @"SOFTWARE\Classes\CLSID";
         const int L = 0, G = 1, S = 2, M = 3, E = 4;
         const string SfxModes = "{d3993a3f-99c2-4402-b5ec-a92a0367664b},5", MfxModes = "{d3993a3f-99c2-4402-b5ec-a92a0367664b},6",
                      EfxModes = "{d3993a3f-99c2-4402-b5ec-a92a0367664b},7", DefaultMode = "{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}";
@@ -46,7 +50,7 @@ namespace DacEqSwitcher
         {
             public List<Endpoint> Dac = new List<Endpoint>();   // the DAC's playback devices, past and present
             public Endpoint Missing;     // active device without Equalizer APO
-            public Endpoint Template;    // an earlier device of the DAC that had it: copy from this
+            public Endpoint Template;    // an earlier device of the DAC that had it: copy from this (else the remembered or default setup)
             public bool NeedsFix { get { return Missing != null; } }
         }
 
@@ -117,67 +121,174 @@ namespace DacEqSwitcher
                      ?? st.Dac.FirstOrDefault(e => !e.Active && e.Installed);
                 if (t != null) { st.Missing = a; st.Template = t; return st; }
             }
-            st.Missing = active[0];   // never set up on this DAC: Equalizer APO's Device Selector is the way
+            st.Missing = active[0];   // removed from this same device, or never set up: installed from the remembered or default setup
             return st;
         }
 
         // --------------------------------------------------------------- repair --
-        public const int Ok = 0, NoTemplate = 2, AccessDenied = 3, NotFound = 4, Failed = 5, RestartFailed = 6;
+        public const int Ok = 0, NoTemplate = 2, AccessDenied = 3, NotFound = 4, Failed = 5, RestartFailed = 6, NotInstalled = 7;
 
-        sealed class InstallState
+        /// How Equalizer APO is installed on a device (DeviceAPOInfo::InstallState).
+        public sealed class InstallState
         {
             public int Mode;   // 0 LFX/GFX, 1 SFX/MFX, 2 SFX/EFX
             public bool PreMix, PostMix, UseOriginalPre, UseOriginalPost, AllowSilent, AutoAdjust = true;
+
+            /// e.g. "mode=1;pre=1;post=1;opre=1;opost=1;silent=0;auto=1" (remembered in the settings, passed to the elevated helper)
+            public override string ToString()
+            {
+                Func<bool, string> b = v => v ? "1" : "0";
+                return "mode=" + Mode + ";pre=" + b(PreMix) + ";post=" + b(PostMix) + ";opre=" + b(UseOriginalPre) + ";opost=" + b(UseOriginalPost)
+                     + ";silent=" + b(AllowSilent) + ";auto=" + b(AutoAdjust);
+            }
+
+            public static InstallState Parse(string s)
+            {
+                if (string.IsNullOrEmpty(s)) return null;
+                var d = new Dictionary<string, string>();
+                foreach (var part in s.Split(';'))
+                {
+                    int eq = part.IndexOf('=');
+                    if (eq <= 0) return null;
+                    d[part.Substring(0, eq)] = part.Substring(eq + 1);
+                }
+                string[] keys = { "mode", "pre", "post", "opre", "opost", "silent", "auto" };
+                if (keys.Any(k => !d.ContainsKey(k)) || keys.Skip(1).Any(k => d[k] != "0" && d[k] != "1")) return null;
+                int mode;
+                if (!int.TryParse(d["mode"], out mode) || mode < 0 || mode > 2) return null;
+                var st = new InstallState
+                {
+                    Mode = mode, PreMix = d["pre"] == "1", PostMix = d["post"] == "1", UseOriginalPre = d["opre"] == "1",
+                    UseOriginalPost = d["opost"] == "1", AllowSilent = d["silent"] == "1", AutoAdjust = d["auto"] == "1",
+                };
+                return st.PreMix || st.PostMix ? st : null;
+            }
+        }
+
+        /// How Equalizer APO is installed on a device (DeviceAPOInfo::load, installed branch, version 2),
+        /// or null with the reason if it isn't, or not in a form this app knows.
+        public static InstallState ReadState(string guid, out string why)
+        {
+            why = null;
+            try
+            {
+                using (var root = Root())
+                using (var fx = root.OpenSubKey(RenderPath + "\\" + guid + "\\FxProperties"))
+                using (var child = root.OpenSubKey(ChildPath + "\\" + guid))
+                {
+                    if (fx == null || child == null) { why = "the earlier device has no Equalizer APO settings to copy"; return null; }
+                    var found = new bool[5];
+                    for (int i = 0; i < 5; i++) found[i] = IsApo(fx.GetValue(AllFx[i]));
+                    if (!found.Any(f => f)) { why = "Equalizer APO isn't on the earlier device either"; return null; }
+                    if ((child.GetValue("Version") as string) != "2") { why = "the earlier device uses an Equalizer APO installation format this app doesn't know"; return null; }
+                    string pre = child.GetValue("PreMixChild") as string ?? "", post = child.GetValue("PostMixChild") as string ?? "";
+                    var st = new InstallState
+                    {
+                        PreMix = found[L] || found[S],
+                        PostMix = found[G] || found[M] || found[E],
+                        UseOriginalPre = pre != "",
+                        UseOriginalPost = post != "",
+                        Mode = found[L] || found[G] ? 0 : found[E] ? 2 : 1,
+                    };
+                    var silent = child.GetValue("AllowSilentBufferModification") as string;
+                    if (silent != null) st.AllowSilent = silent != "false";
+                    var noAdjust = child.GetValue("DisableAutomaticAdjustment") as string;
+                    if (noAdjust != null) st.AutoAdjust = noAdjust == "false";
+                    return st;
+                }
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is IOException)
+            {
+                why = ex.Message;
+                return null;
+            }
+        }
+
+        /// What Equalizer APO's Device Selector picks for a device it hasn't been installed on
+        /// (DeviceAPOInfo::load, not-installed branch, Windows 8.1 and later).
+        public static InstallState DefaultState(string guid)
+        {
+            var st = new InstallState { PreMix = true, PostMix = true, UseOriginalPre = true, UseOriginalPost = true, AllowSilent = false, AutoAdjust = true, Mode = 2 };
+            using (var root = Root())
+            using (var fx = root.OpenSubKey(RenderPath + "\\" + guid + "\\FxProperties"))
+            using (var props = root.OpenSubKey(RenderPath + "\\" + guid + "\\Properties"))
+            {
+                Func<string, bool> has = n => fx != null && fx.GetValue(n) != null;
+                // only use LFX/GFX if the audio driver supplied only those APOs
+                if ((has(Lfx) || has(Gfx)) && !has(Sfx) && !has(Mfx) && !has(Efx) && !MultiFx.Any(has)) st.Mode = 0;
+                // combined (Bluetooth) devices on Windows 11: EFX doesn't work there
+                else if (props != null && props.GetValue(CombinedDevice) != null) st.Mode = 1;
+            }
+            return st;
+        }
+
+        /// Whether Equalizer APO itself is registered with Windows (DeviceAPOInfo::checkAPORegistration):
+        /// pointing a device at it otherwise would leave the device without sound.
+        public static bool ApoRegistered()
+        {
+            try
+            {
+                using (var root = Root())
+                    foreach (var g in new[] { PreMixGuid, PostMixGuid })
+                        foreach (var path in new[] { ApoRegistration, Clsid })
+                            using (var k = root.OpenSubKey(path + "\\" + g)) if (k == null) return false;
+                return true;
+            }
+            catch { return false; }
         }
 
         /// Runs elevated. Installs Equalizer APO on endpoint newGuid with the settings it had on templateGuid.
         public static int Repair(string newGuid, string templateGuid, string backupDir, out string message)
         {
+            var st = ReadState(templateGuid, out message);
+            if (st == null) return NoTemplate;
+            return Install(newGuid, st, backupDir, out message);
+        }
+
+        /// Runs elevated. Installs Equalizer APO on endpoint guid (DeviceAPOInfo::install) and restarts Windows Audio.
+        public static int Install(string newGuid, InstallState st, string backupDir, out string message)
+        {
             message = null;
+            if (!ApoRegistered()) { message = "Equalizer APO itself isn't installed properly (reinstall it from its website)"; return NotInstalled; }
             try
             {
                 using (var root = Root())
                 {
-                    // the template's installation (DeviceAPOInfo::load, installed branch, version 2)
-                    var st = new InstallState();
-                    var found = new bool[5];
-                    using (var fx = root.OpenSubKey(RenderPath + "\\" + templateGuid + "\\FxProperties"))
-                    using (var child = root.OpenSubKey(ChildPath + "\\" + templateGuid))
-                    {
-                        if (fx == null || child == null) { message = "the earlier device has no Equalizer APO settings to copy"; return NoTemplate; }
-                        for (int i = 0; i < 5; i++) found[i] = IsApo(fx.GetValue(AllFx[i]));
-                        if (!found.Any(f => f)) { message = "Equalizer APO isn't on the earlier device either"; return NoTemplate; }
-                        if ((child.GetValue("Version") as string) != "2") { message = "the earlier device uses an Equalizer APO installation format this app doesn't know"; return NoTemplate; }
-                        string pre = child.GetValue("PreMixChild") as string ?? "", post = child.GetValue("PostMixChild") as string ?? "";
-                        st.PreMix = found[L] || found[S];
-                        st.PostMix = found[G] || found[M] || found[E];
-                        st.UseOriginalPre = pre != "";
-                        st.UseOriginalPost = post != "";
-                        st.Mode = found[L] || found[G] ? 0 : found[E] ? 2 : 1;
-                        var silent = child.GetValue("AllowSilentBufferModification") as string;
-                        if (silent != null) st.AllowSilent = silent != "false";
-                        var noAdjust = child.GetValue("DisableAutomaticAdjustment") as string;
-                        if (noAdjust != null) st.AutoAdjust = noAdjust == "false";
-                    }
-
                     string keyPath = RenderPath + "\\" + newGuid;
                     using (var ep = root.OpenSubKey(keyPath))
                         if (ep == null) { message = "the new playback device wasn't found"; return NotFound; }
-                    var fxNew = root.OpenSubKey(keyPath + "\\FxProperties", true);
-                    if (fxNew == null)
+                    bool created = false;
+                    RegistryKey fxNew;
+                    using (var probe = root.OpenSubKey(keyPath + "\\FxProperties")) created = probe == null;
+                    if (created)
                     {
-                        // creating FxProperties needs the key's ownership changed; leave that to Device Selector
-                        message = "the new playback device has no effects settings yet";
-                        return NoTemplate;
+                        // no effects key yet: create it, taking ownership of the device's key first if Windows
+                        // doesn't let administrators write there (as Device Selector does)
+                        try { fxNew = root.CreateSubKey(keyPath + "\\FxProperties"); }
+                        catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+                        {
+                            MakeWritable(root, keyPath);
+                            fxNew = root.CreateSubKey(keyPath + "\\FxProperties");
+                        }
+                        fxNew.SetValue(FxTitle, "Equalizer APO", RegistryValueKind.String);
+                    }
+                    else
+                    {
+                        try { fxNew = root.OpenSubKey(keyPath + "\\FxProperties", true); }
+                        catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+                        {
+                            MakeWritable(root, keyPath + "\\FxProperties");
+                            fxNew = root.OpenSubKey(keyPath + "\\FxProperties", true);
+                        }
                     }
                     using (fxNew)
                     {
-                        // the new device's own (driver) effects, as DeviceAPOInfo::load reads them
+                        // the device's own (driver) effects, as DeviceAPOInfo::load reads them
                         var original = new string[5];
                         for (int i = 0; i < 5; i++)
                         {
                             var v = fxNew.GetValue(AllFx[i]) as string;
-                            original[i] = v == null || IsApo(v) ? NoValue : v;
+                            original[i] = created ? NoKey : v == null || IsApo(v) ? NoValue : v;
                         }
 
                         // DeviceAPOInfo::install
@@ -189,7 +300,7 @@ namespace DacEqSwitcher
                                 child.SetValue(AllFx[i], original[i], RegistryValueKind.String);
                                 if (original[i] != NoValue) backup.Add("\"" + AllFx[i] + "\"=\"" + original[i] + "\"");
                             }
-                            if (backup.Count > 0 && backupDir != null)
+                            if (!created && backup.Count > 0 && backupDir != null)
                                 try
                                 {
                                     Directory.CreateDirectory(backupDir);
@@ -241,6 +352,56 @@ namespace DacEqSwitcher
                 return Failed;
             }
             return RestartAudio(out message) ? Ok : RestartFailed;
+        }
+
+        /// RegistryHelper::takeOwnership + makeWritable: Administrators own the key and get full control
+        /// (inherited by new subkeys). Only used when Windows refuses the write otherwise.
+        static void MakeWritable(RegistryKey root, string path)
+        {
+            if (Environment.GetEnvironmentVariable("DACEQ_TEST_HKLM") != null) return;
+            var admins = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null);
+            Privilege.Enable("SeTakeOwnershipPrivilege");
+            using (var k = root.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, System.Security.AccessControl.RegistryRights.TakeOwnership))
+            {
+                var sec = new System.Security.AccessControl.RegistrySecurity();
+                sec.SetOwner(admins);
+                k.SetAccessControl(sec);
+            }
+            using (var k = root.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree,
+                       System.Security.AccessControl.RegistryRights.ReadPermissions | System.Security.AccessControl.RegistryRights.ChangePermissions))
+            {
+                var sec = k.GetAccessControl();
+                sec.AddAccessRule(new System.Security.AccessControl.RegistryAccessRule(admins, System.Security.AccessControl.RegistryRights.FullControl,
+                    System.Security.AccessControl.InheritanceFlags.ContainerInherit, System.Security.AccessControl.PropagationFlags.None,
+                    System.Security.AccessControl.AccessControlType.Allow));
+                k.SetAccessControl(sec);
+            }
+        }
+
+        static class Privilege
+        {
+            [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, Pack = 4)]
+            struct TokenPrivileges { public int Count; public long Luid; public int Attributes; }
+            [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
+            static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
+            [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+            static extern bool LookupPrivilegeValue(string system, string name, out long luid);
+            [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
+            static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TokenPrivileges state, int len, IntPtr prev, IntPtr retLen);
+            [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+            static extern bool CloseHandle(IntPtr h);
+
+            public static void Enable(string name)
+            {
+                IntPtr token;
+                if (!OpenProcessToken(System.Diagnostics.Process.GetCurrentProcess().Handle, 0x20 | 0x8, out token)) return;   // ADJUST_PRIVILEGES | QUERY
+                try
+                {
+                    var tp = new TokenPrivileges { Count = 1, Attributes = 2 };   // SE_PRIVILEGE_ENABLED
+                    if (LookupPrivilegeValue(null, name, out tp.Luid)) AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+                }
+                finally { CloseHandle(token); }
+            }
         }
 
         // DeviceAPOInfo::getOriginalAPOPreMix / PostMix (Windows 8.1 and later)

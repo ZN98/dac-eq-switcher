@@ -269,21 +269,24 @@ namespace DacEqSwitcher
         // ------------------------------------------------------- device repair --
         static readonly System.Text.RegularExpressions.Regex GuidRe = new System.Text.RegularExpressions.Regex(@"^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$");
 
-        /// Puts Equalizer APO on the DAC's new playback device, copying its earlier one. Asks for
-        /// administrator permission. Returns null on success, else what went wrong (and whether
-        /// Equalizer APO's Device Selector should be used instead).
-        public string RepairDevice(ApoDevices.Status st, out bool useDeviceSelector)
+        /// Puts Equalizer APO (back) on the DAC's playback device: as it was on the DAC's earlier device,
+        /// else as it was last seen on the DAC (remembered), else with Equalizer APO's own defaults.
+        /// Asks for administrator permission. Returns null on success, else what went wrong (and
+        /// whether Equalizer APO's Device Selector should be used instead).
+        public string RepairDevice(ApoDevices.Status st, string remembered, out bool useDeviceSelector)
         {
             useDeviceSelector = false;
             if (st == null || st.Missing == null) return null;
-            if (st.Template == null) { useDeviceSelector = true; return "Equalizer APO hasn't been installed on this DAC before."; }
+            if (!ApoDevices.ApoRegistered()) return "Equalizer APO itself needs reinstalling (its installer from the Equalizer APO website).";
+            string template = st.Template != null ? st.Template.Guid : "-";
+            string state = ApoDevices.InstallState.Parse(remembered) != null ? remembered : "-";
             int code;
             string log = Path.Combine(Path.GetTempPath(), "daceqswitcher-repair.log");
             try
             {
                 if (File.Exists(log)) File.Delete(log);
                 var psi = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName,
-                    "--eapo-repair " + st.Missing.Guid + " " + st.Template.Guid + " \"" + Paths.Data + "\"")
+                    "--eapo-repair " + st.Missing.Guid + " " + template + " \"" + Paths.Data + "\" " + state)
                 { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
                 using (var p = Process.Start(psi)) { p.WaitForExit(); code = p.ExitCode; }
             }
@@ -294,6 +297,7 @@ namespace DacEqSwitcher
             {
                 case ApoDevices.Ok: return null;
                 case ApoDevices.RestartFailed: return msg ?? "Restart Windows to finish.";
+                case ApoDevices.NotInstalled: return "Equalizer APO itself needs reinstalling (its installer from the Equalizer APO website).";
                 case ApoDevices.NoTemplate: case ApoDevices.AccessDenied:
                     useDeviceSelector = true;
                     return "This one needs Equalizer APO's Device Selector" + (msg != null ? " (" + msg + ")" : "") + ".";
@@ -302,12 +306,17 @@ namespace DacEqSwitcher
         }
 
         /// Runs in the elevated helper process.
-        public static int RunElevatedRepair(string newGuid, string templateGuid, string dataDir)
+        public static int RunElevatedRepair(string newGuid, string templateGuid, string dataDir, string state)
         {
             string log = Path.Combine(Path.GetTempPath(), "daceqswitcher-repair.log");
-            if (!GuidRe.IsMatch(newGuid) || !GuidRe.IsMatch(templateGuid)) return ApoDevices.Failed;
-            string msg;
-            int code = ApoDevices.Repair(newGuid, templateGuid, Path.Combine(dataDir, "Equalizer APO backups"), out msg);
+            if (!GuidRe.IsMatch(newGuid) || (templateGuid != "-" && !GuidRe.IsMatch(templateGuid))) return ApoDevices.Failed;
+            ApoDevices.InstallState st = null;
+            if (state != null && state != "-" && (st = ApoDevices.InstallState.Parse(state)) == null) return ApoDevices.Failed;
+            string msg = null, why;
+            string backups = Path.Combine(dataDir, "Equalizer APO backups");
+            // the earlier device's setup, else the one remembered from this DAC, else Equalizer APO's defaults
+            var use = templateGuid != "-" ? ApoDevices.ReadState(templateGuid, out why) : null;
+            int code = ApoDevices.Install(newGuid, use ?? st ?? ApoDevices.DefaultState(newGuid), backups, out msg);
             try { if (msg != null) File.WriteAllText(log, msg); } catch { }
             return code;
         }

@@ -40,7 +40,8 @@ namespace DacEqSwitcher
         [DataMember] public bool MuteOptical;               // DX1 II mute also mutes the optical output
         [DataMember] public bool SwapChannels;              // old (2.5): one global swap; moved into SwapProfiles on load
         [DataMember] public List<string> SwapProfiles = new List<string>();   // EQ profiles with left and right swapped before the EQ
-        [DataMember] public bool NoAutoApoRepair;           // default (false): put Equalizer APO back on a reconnected DAC
+        [DataMember] public string ApoInstall;              // how Equalizer APO was last seen installed on the DAC, to put it back the same way
+        [DataMember] public bool NoAutoApoRepair;           // default (false): put Equalizer APO back on the DAC whenever it's removed
 
         void Fix()
         {
@@ -378,6 +379,19 @@ namespace DacEqSwitcher
             if (!now && (DateTime.UtcNow - apoChecked).TotalSeconds < 2) return;
             apoChecked = DateTime.UtcNow;
             ApoDevice = ApoDevices.Check(Monitor.Model != null ? Monitor.Model.Name : Settings.LastModel);
+            // remember how it's installed while it works, to put it back the same way if it's ever removed
+            var ok = ApoDevice.Dac.FirstOrDefault(e => e.Active && e.Installed);
+            if (ok != null)
+            {
+                string why;
+                var st = ApoDevices.ReadState(ok.Guid, out why);
+                if (st != null && st.ToString() != Settings.ApoInstall)
+                {
+                    Settings.ApoInstall = st.ToString();
+                    SaveSettings();
+                    Log.Write("Equalizer APO setup on " + ok.Name + " remembered: " + Settings.ApoInstall);
+                }
+            }
         }
 
         // ---------------------------------------------------------- sample rate --

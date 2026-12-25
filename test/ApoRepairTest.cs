@@ -50,7 +50,24 @@ static class AR
 
     static object Fx(string guid, string name) { using (var k = Registry.CurrentUser.OpenSubKey(Render + "\\" + guid + "\\FxProperties")) return k == null ? null : k.GetValue(name); }
     static object Ch(string guid, string name) { using (var k = Registry.CurrentUser.OpenSubKey(Child + "\\" + guid)) return k == null ? null : k.GetValue(name); }
-    static void Reset() { try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\DacEqTest"); } catch { } }
+    static void Reset() { try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\DacEqTest"); } catch { } Registered(); }
+
+    // Equalizer APO itself, as its installer registers it with Windows
+    static void Registered()
+    {
+        foreach (var g in new[] { ApoDevices.PreMixGuid, ApoDevices.PostMixGuid })
+        {
+            Registry.CurrentUser.CreateSubKey(Root + @"\SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\" + g).Dispose();
+            Registry.CurrentUser.CreateSubKey(Root + @"\SOFTWARE\Classes\CLSID\" + g).Dispose();
+        }
+    }
+
+    static int Helper(string exe, string args)
+    {
+        var p = Process.Start(new ProcessStartInfo("mono", "\"" + exe + "\" --eapo-repair " + args) { UseShellExecute = false });
+        p.WaitForExit();
+        return p.ExitCode;
+    }
 
     // the DAC was set up with Equalizer APO in one mode; it comes back as a new device carrying the driver's own effects
     static void Scenario(string mode)
@@ -74,6 +91,8 @@ static class AR
     static int Main(string[] args)
     {
         Environment.SetEnvironmentVariable("DACEQ_TEST_HKLM", Root);
+        string data = Path.Combine(Path.GetTempPath(), "daceq-repair-" + Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("DACEQ_DATA", data);
         string exe = args[0];
 
         // ---- detection
@@ -116,19 +135,69 @@ static class AR
         Check((string)Ch(NEW, "AllowSilentBufferModification") == "true" && (string)Ch(NEW, "DisableAutomaticAdjustment") == "true",
               "SFX/EFX mode: troubleshooting options copied");
 
-        // ---- cases left to Equalizer APO's Device Selector
+        // ---- a device with no effects key yet: created, as Device Selector does
         Scenario("sfx-mfx");
         using (var k = Registry.CurrentUser.OpenSubKey(Render + "\\" + NEW, true)) k.DeleteSubKeyTree("FxProperties");
-        Check(ApoDevices.Repair(NEW, OLD, null, out msg) == ApoDevices.NoTemplate && Fx(NEW, SFX) == null,
-              "a new device with no effects key isn't touched (Device Selector must change its permissions): " + msg);
+        code = ApoDevices.Repair(NEW, OLD, null, out msg);
+        Check(code == ApoDevices.Ok && (string)Fx(NEW, SFX) == ApoDevices.PreMixGuid && (string)Fx(NEW, MFX) == ApoDevices.PostMixGuid
+              && (string)Fx(NEW, "{b725f130-47ef-101a-a5f1-02608c9eebac},10") == "Equalizer APO",
+              "a device with no effects key gets one, with Equalizer APO in it" + (msg != null ? ": " + msg : ""));
+        Check(new[] { LFX, GFX, SFX, MFX, EFX }.All(n => (string)Ch(NEW, n) == "!KEY") && (string)Ch(NEW, "PreMixChild") == "" && (string)Ch(NEW, "PostMixChild") == "",
+              "there were no driver effects to keep, and Equalizer APO is told so (uninstalling removes the key again)");
         Scenario("sfx-mfx");
         ChildApo(OLD, DRIVER_SFX, DRIVER_MFX, version: "3");
         Check(ApoDevices.Repair(NEW, OLD, null, out msg) == ApoDevices.NoTemplate && Ch(NEW, "Version") == null,
               "an installation format this app doesn't know isn't copied: " + msg);
+
+        // ---- removed from the same device (a Windows or driver update, an uninstall): no earlier device to copy
         Reset();
-        Endpoint(NEW, 1, "TOPPING DX1 II", "Speakers", f => f.SetValue(SFX, DRIVER_SFX));
+        Endpoint(NEW, 1, "TOPPING DX1 II", "Speakers", f => { f.SetValue(SFX, DRIVER_SFX); f.SetValue(MFX, DRIVER_MFX); });
+        ChildApo(NEW, DRIVER_SFX, DRIVER_MFX);   // what the old installation left behind
         st = ApoDevices.Check("Topping DX1 II");
-        Check(st.NeedsFix && st.Template == null, "a DAC that never had Equalizer APO is reported, with Device Selector as the fix");
+        Check(st.NeedsFix && st.Missing.Guid == NEW && st.Template == null, "Equalizer APO removed from the DAC's current device is noticed");
+        var remembered = new ApoDevices.InstallState { Mode = 1, PreMix = true, PostMix = true, UseOriginalPre = true, UseOriginalPost = false, AllowSilent = true, AutoAdjust = false };
+        Check(ApoDevices.InstallState.Parse(remembered.ToString()).ToString() == remembered.ToString(), "the remembered setup reads back the same: " + remembered);
+        Check(Helper(exe, NEW + " - /tmp " + remembered) == ApoDevices.Ok, "the elevated helper puts it back the way it was remembered");
+        Check((string)Fx(NEW, SFX) == ApoDevices.PreMixGuid && (string)Fx(NEW, MFX) == ApoDevices.PostMixGuid && Fx(NEW, EFX) == null
+              && (string)Ch(NEW, "PreMixChild") == DRIVER_SFX && (string)Ch(NEW, "PostMixChild") == ""
+              && (string)Ch(NEW, "AllowSilentBufferModification") == "true" && (string)Ch(NEW, "DisableAutomaticAdjustment") == "true",
+              "remembered setup: SFX/MFX, the driver's pre-mix effect chained, its post-mix not, both options as they were");
+        string why;
+        Check(ApoDevices.ReadState(NEW, out why).ToString() == remembered.ToString(), "and reading it back gives the same setup");
+        Check(!ApoDevices.Check("Topping DX1 II").NeedsFix, "afterwards the DAC is reported as fine");
+        var core = new AppCore();
+        core.CheckApoDevice(true);
+        Check(core.Settings.ApoInstall == remembered.ToString(), "the app remembers how Equalizer APO is set up on the DAC while it works");
+        core.Dispose();
+        var core2 = new AppCore();
+        Check(core2.Settings.ApoInstall == remembered.ToString(), "and keeps it across restarts");
+        core2.Dispose();
+
+        // ---- nothing remembered either: Equalizer APO's own defaults for a new device
+        Reset();
+        Endpoint(NEW, 1, "TOPPING DX1 II", "Speakers", f => { f.SetValue(SFX, DRIVER_SFX); f.SetValue(MFX, DRIVER_MFX); });
+        Check(Helper(exe, NEW + " - /tmp -") == ApoDevices.Ok, "with nothing remembered, the elevated helper installs Equalizer APO's defaults");
+        Check((string)Fx(NEW, SFX) == ApoDevices.PreMixGuid && (string)Fx(NEW, EFX) == ApoDevices.PostMixGuid && (string)Fx(NEW, MFX) == DRIVER_MFX
+              && (string)Ch(NEW, "PreMixChild") == DRIVER_SFX && (string)Ch(NEW, "PostMixChild") == ""
+              && (string)Ch(NEW, "AllowSilentBufferModification") == "false" && Ch(NEW, "DisableAutomaticAdjustment") == null,
+              "defaults: SFX/EFX as Device Selector picks on Windows 10/11 (the driver's SFX chained inside, its MFX left running in its slot)");
+        Reset();
+        Endpoint(NEW, 1, "TOPPING DX1 II", "Speakers", f => f.SetValue(LFX, DRIVER_SFX));
+        var d = ApoDevices.DefaultState(NEW);
+        Check(d.Mode == 0 && d.PreMix && d.PostMix, "defaults: LFX/GFX when the driver only has LFX/GFX effects (as Device Selector)");
+        Reset();
+        Endpoint(NEW, 1, "TOPPING DX1 II", "Speakers", null);
+        Check(Helper(exe, NEW + " - /tmp -") == ApoDevices.Ok && (string)Fx(NEW, SFX) == ApoDevices.PreMixGuid && (string)Fx(NEW, EFX) == ApoDevices.PostMixGuid,
+              "defaults on a device with no effects key at all");
+
+        // ---- Equalizer APO itself not installed: the device is left alone
+        Reset();
+        Registry.CurrentUser.DeleteSubKeyTree(Root + @"\SOFTWARE\Classes");
+        Endpoint(NEW, 1, "TOPPING DX1 II", "Speakers", f => f.SetValue(SFX, DRIVER_SFX));
+        Check(!ApoDevices.ApoRegistered() && ApoDevices.Install(NEW, ApoDevices.DefaultState(NEW), null, out msg) == ApoDevices.NotInstalled
+              && (string)Fx(NEW, SFX) == DRIVER_SFX, "without Equalizer APO registered with Windows, the device isn't touched (it would lose its sound)");
+        Check(ApoDevices.InstallState.Parse("mode=9;pre=1;post=1;opre=1;opost=1;silent=0;auto=1") == null && ApoDevices.InstallState.Parse("junk") == null
+              && ApoDevices.InstallState.Parse("mode=1;pre=0;post=0;opre=1;opost=1;silent=0;auto=1") == null, "bad remembered setups are refused");
         Reset();
         Endpoint(OLD, 4, "DX1 II", "Speakers", f => f.SetValue(SFX, ApoDevices.PreMixGuid));
         Check(!ApoDevices.Check("Topping DX1 II").NeedsFix, "nothing is reported while the DAC is unplugged");
@@ -138,14 +207,15 @@ static class AR
 
         // ---- the elevated entry point only accepts device GUIDs
         Scenario("sfx-mfx");
-        var p = Process.Start(new ProcessStartInfo("mono", "\"" + exe + "\" --eapo-repair \"" + NEW + "\\..\\x\" " + OLD + " /tmp") { UseShellExecute = false });
-        p.WaitForExit();
-        Check(p.ExitCode == ApoDevices.Failed && Fx(NEW, SFX) as string == DRIVER_SFX, "the elevated helper rejects anything but device GUIDs");
-        p = Process.Start(new ProcessStartInfo("mono", "\"" + exe + "\" --eapo-repair " + NEW + " " + OLD + " /tmp") { UseShellExecute = false });
-        p.WaitForExit();
-        Check(p.ExitCode == ApoDevices.Ok && (string)Fx(NEW, SFX) == ApoDevices.PreMixGuid, "the elevated helper repairs the device");
+        Check(Helper(exe, "\"" + NEW + "\\..\\x\" " + OLD + " /tmp") == ApoDevices.Failed && Fx(NEW, SFX) as string == DRIVER_SFX, "the elevated helper rejects anything but device GUIDs");
+        Check(Helper(exe, NEW + " " + OLD + " /tmp junk") == ApoDevices.Failed && Fx(NEW, SFX) as string == DRIVER_SFX, "and anything but a valid setup");
+        Check(Helper(exe, NEW + " " + OLD + " /tmp") == ApoDevices.Ok && (string)Fx(NEW, SFX) == ApoDevices.PreMixGuid, "the elevated helper repairs the device (2.5's arguments)");
+        Scenario("sfx-mfx");
+        Check(Helper(exe, NEW + " " + OLD + " /tmp " + remembered) == ApoDevices.Ok && (string)Fx(NEW, MFX) == ApoDevices.PostMixGuid
+              && (string)Ch(NEW, "PostMixChild") == DRIVER_MFX, "an earlier device's setup wins over the remembered one (it's the same DAC's latest)");
 
         Reset();
+        try { Directory.Delete(data, true); } catch { }
         Console.WriteLine(fails == 0 ? "Equalizer APO device repair: all checks passed" : "Equalizer APO device repair: " + fails + " FAILED");
         return fails;
     }

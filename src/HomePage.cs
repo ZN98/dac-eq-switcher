@@ -398,7 +398,7 @@ namespace DacEqSwitcher
             else if (Core.ApoDevice != null && Core.ApoDevice.NeedsFix)
             {
                 var d = Core.ApoDevice;
-                text = d.Template != null ? "Equalizer APO isn't on " + d.Missing.Name + " since the DAC was reconnected" : "Equalizer APO isn't installed on " + d.Missing.Name;
+                text = d.Template != null ? "Equalizer APO isn't on " + d.Missing.Name + " since the DAC was reconnected" : "Equalizer APO was removed from " + d.Missing.Name;
                 action = "Fix";
                 statusAction = () => Shell.App.RepairApo(false);
                 c = Theme.Warn;

@@ -71,7 +71,7 @@ namespace DacEqSwitcher
             AddRow(eapo, lblEapo, Ui.Row(btnEapoFix, Ui.Spacer(8, 1), cfg));
             swAutoRepair = new Switch();
             swAutoRepair.Click += (s, e) => { Core.Settings.NoAutoApoRepair = !swAutoRepair.Checked; Core.SaveSettings(); };
-            AddRow(eapo, "Put Equalizer APO back automatically when the DAC reconnects as a new Windows device (asks for permission)", swAutoRepair);
+            AddRow(eapo, "Put Equalizer APO back on the DAC automatically whenever it's removed (reconnects, Windows updates…; asks for permission)", swAutoRepair);
             var sel = new Btn("Open Device Selector");
             sel.Width = sel.GetPreferredSize(Size.Empty).Width;
             sel.Click += (s, e) => { if (!Core.Eapo.OpenDeviceSelector()) Shell.Error("Device Selector wasn't found. Run it from the Start menu (Equalizer APO > Device Selector)."); };

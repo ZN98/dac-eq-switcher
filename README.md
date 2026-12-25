@@ -7,8 +7,8 @@ A small Windows tray app for Topping DACs that:
   using rules you set up;
 - **replaces the Topping web app**: every DAC setting [toppingctl](https://github.com/gjcourt/toppingctl)
   can change is in the app;
-- notices when Windows sets the DAC up as a new device after a reconnect (which drops
-  Equalizer APO) and puts Equalizer APO back, copying its earlier installation;
+- notices whenever Equalizer APO drops off the DAC (a reconnect as a new Windows device,
+  a Windows or driver update, an uninstall) and puts it back the way it was set up;
 - edits each EQ as **Both channels / Left / Right** blocks, with a per-EQ **Swap L/R** switch that
   swaps the music before the EQ so each side keeps its own EQ;
 - has a one-click **EQ on/off** switch (Home, tray menu, or middle-click the tray icon);

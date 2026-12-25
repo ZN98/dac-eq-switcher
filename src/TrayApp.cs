@@ -87,11 +87,11 @@ namespace DacEqSwitcher
             apoHandled = st.Missing.Guid;
             Log.Write("Equalizer APO missing on " + st.Missing.Name + " " + st.Missing.Guid + (st.Template != null ? ", earlier device " + st.Template.Guid : ""));
             if (form != null && !form.IsDisposed) form.RefreshState();
-            if (st.Template != null && !core.Settings.NoAutoApoRepair) RepairApo(true);
+            // whatever removed it (a reconnect, a Windows or driver update, an uninstall): put it back
+            if (!core.Settings.NoAutoApoRepair) RepairApo(true);
             else
                 tray.ShowBalloonTip(10000, "Equalizer APO isn't on " + DacName,
-                    st.Template != null ? "Windows set the DAC up as a new device after it was reconnected, so the EQ isn't applied. Click to fix it."
-                                        : "Equalizer APO needs to be installed on it for the EQ to work. Click for details.", ToolTipIcon.Warning);
+                    "The EQ isn't applied to it. Click to put Equalizer APO back.", ToolTipIcon.Warning);
         }
 
         /// Puts Equalizer APO back on the DAC (one administrator prompt), or opens Device Selector.
@@ -104,7 +104,7 @@ namespace DacEqSwitcher
             try
             {
                 bool useSelector;
-                string err = core.Eapo.RepairDevice(st, out useSelector);
+                string err = core.Eapo.RepairDevice(st, core.Settings.ApoInstall, out useSelector);
                 core.CheckApoDevice(true);
                 Log.Write("Equalizer APO repair: " + (err ?? "done"));
                 if (err == null)
