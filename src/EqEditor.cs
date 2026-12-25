@@ -223,7 +223,18 @@ namespace DacEqSwitcher
         public event Action Changed, RemoveRequested;
         readonly Label num;
         readonly Btn onOff, remove;
-        readonly Dropdown type, freqMode, qMode;
+        readonly Dropdown type;
+
+        // the type list (like Peace): shelves come as centre-frequency (AutoEQ's kind) and corner-frequency versions
+        static readonly string[] TypeItems = { "Peak", "Low shelf", "Low shelf (corner)", "High shelf", "High shelf (corner)", "Low-pass", "High-pass", "Band-pass", "Notch", "All-pass" };
+        static readonly FilterType[] ItemType = { FilterType.Peak, FilterType.LowShelf, FilterType.LowShelf, FilterType.HighShelf, FilterType.HighShelf,
+                                                  FilterType.LowPass, FilterType.HighPass, FilterType.BandPass, FilterType.Notch, FilterType.AllPass };
+        static int ItemOf(EqFilter f)
+        {
+            for (int i = 0; i < ItemType.Length; i++)
+                if (ItemType[i] == f.Type && (!f.IsShelf || TypeItems[i].EndsWith("(corner)") == f.Corner)) return i;
+            return 0;
+        }
         readonly VSlider slider;
         readonly NumBox gain, fc, q;
         readonly ToolTip tip;
@@ -241,38 +252,41 @@ namespace DacEqSwitcher
 
             num = Ui.Text((index + 1).ToString(), Theme.F(9f, FontStyle.Bold), Theme.Muted);
             onOff = new Btn("", Btn.Kinds.Ghost) { Size = new Size((int)(26 * s), (int)(22 * s)), Radius = 6 };
-            onOff.Click += (o, e) => { F.SetOn(!F.On); Refresh_(); Fire(); };
+            onOff.Click += (o, e) => { F.UseQ(); F.SetOn(!F.On); Refresh_(); Fire(); };
             remove = new Btn("✕", Btn.Kinds.Ghost) { Size = new Size((int)(24 * s), (int)(22 * s)), Radius = 6, Font = Theme.Small, TextColor = Theme.Muted };
             remove.AccessibleName = "Remove filter " + (index + 1);
             remove.Click += (o, e) => { var h = RemoveRequested; if (h != null) h(); };
             tip.SetToolTip(remove, "Remove this filter");
 
             type = new Dropdown { Height = (int)(30 * s), Radius = 8, Font = Theme.Small };
-            type.SetItems(EqFilter.TypeNames);
-            type.Committed += i => { F.SetType((FilterType)i); Refresh_(); Fire(); };
+            type.SetItems(TypeItems);
+            type.Committed += i =>
+            {
+                F.UseQ();
+                F.SetType(ItemType[i]);
+                if (F.IsShelf) F.SetCorner(TypeItems[i].EndsWith("(corner)"));   // switching keeps the sound
+                F.UseQ();
+                Refresh_();
+                Fire();
+            };
+            tip.SetToolTip(type, "Shelves: the frequency is the middle of the slope, or with (corner), where it starts to rise.\nSwitching between the two keeps the sound the same.");
 
             slider = new VSlider();
-            slider.Changing += () => { F.SetGain(slider.Value); gain.Value = F.Gain; Fire(); };
+            slider.Changing += () => { F.UseQ(); F.SetGain(slider.Value); gain.Value = F.Gain; q.Value = F.Q; Fire(); };
             tip.SetToolTip(slider, "Gain: drag, scroll (Shift: finer), arrow keys; double-click for 0 dB");
 
             gain = Box("dB", 2, -60, 60, (v, d, fine) => v + d * (fine ? 0.1 : 0.5));
             gain.OneDecimal = true;
-            gain.Committed += v => { F.SetGain(v); slider.Value = F.Gain; Fire(); };
+            gain.Committed += v => { F.UseQ(); F.SetGain(v); slider.Value = F.Gain; q.Value = F.Q; Fire(); };
             fc = Box("Hz", 2, 1, 100000, (v, d, fine) => Math.Round(v * Math.Pow(fine ? 1.01 : 1.06, d), v >= 1000 ? 0 : 1));
-            fc.Committed += v => { F.SetFc(v); fc.Value = F.Fc; Fire(); };
+            fc.Committed += v => { F.UseQ(); F.SetFc(v); fc.Value = F.Fc; q.Value = F.Q; Fire(); };
             q = Box("Q", 4, 0.01, 100, (v, d, fine) => Math.Round(v * Math.Pow(fine ? 1.02 : 1.1, d), 3));
-            q.Committed += v => { F.SetQ(v); q.Value = F.Q; Fire(); };
+            q.Committed += v => { F.UseQ(); F.SetQ(v); q.Value = F.Q; Fire(); };
+            tip.SetToolTip(q, "Q: how wide the filter is (higher = narrower). Filters imported with a bandwidth in octaves or\n" +
+                              "a shelf slope show the Q that gives exactly the same filter; they're written as Q once you change them.");
             tip.SetToolTip(fc, "Frequency: type a value (e.g. 1.2k) or scroll");
 
-            freqMode = new Dropdown { Height = (int)(26 * s), Radius = 7, Font = Theme.Small };
-            freqMode.SetItems(new[] { "Centre", "Corner" });
-            freqMode.Committed += i => { F.SetCorner(i == 1); Refresh_(); Fire(); };
-            tip.SetToolTip(freqMode, "Centre: Fc is the middle of the slope. Corner: Fc is where it's 3 dB (or half the gain) from flat.\nSwitching keeps the sound the same.");
-            qMode = new Dropdown { Height = (int)(26 * s), Radius = 7, Font = Theme.Small };
-            qMode.Committed += i => { var m = F.Modes(); if (i >= 0 && i < m.Length) F.SetMode(m[i]); Refresh_(); Fire(); };
-            tip.SetToolTip(qMode, "How the width is given. Switching keeps the sound the same where possible.");
-
-            Controls.AddRange(new Control[] { num, onOff, remove, type, slider, gain, fc, freqMode, q, qMode });
+            Controls.AddRange(new Control[] { num, onOff, remove, type, slider, gain, fc, q });
             Refresh_();
         }
 
@@ -287,23 +301,15 @@ namespace DacEqSwitcher
 
         public void Refresh_()
         {
-            type.SelectedIndex = (int)F.Type;
+            type.SelectedIndex = ItemOf(F);
             slider.Value = F.Gain;
             slider.Enabled = F.HasGain;
             gain.Value = F.Gain;
             gain.Visible = F.HasGain;
             fc.Value = F.Fc;
-            freqMode.Visible = F.IsShelf;
-            freqMode.SelectedIndex = F.Corner ? 1 : 0;
-            var modes = F.Modes();
-            qMode.SetItems(modes.Select(EqFilter.ModeName));
-            qMode.SelectedIndex = Array.IndexOf(modes, F.Mode);
-            qMode.Enabled = modes.Length > 1;
-            q.Suffix = EqFilter.ModeUnit(F.Mode);
-            q.Decimals = F.Mode == 'S' ? 2 : 4;
-            q.Value = F.Q;
-            q.ReadOnly = F.Mode == 'F';
-            q.PerformLayout();
+            q.Suffix = "Q";
+            q.Decimals = 3;
+            q.Value = Math.Round(F.EquivalentQ(), 3);
             tip.SetToolTip(onOff, F.On ? "On (click to bypass this filter)" : "Off (click to turn on)");
             onOff.Text = F.On ? "●" : "○";
             onOff.TextColor = F.On ? Theme.Accent : Theme.Muted;
@@ -324,11 +330,9 @@ namespace DacEqSwitcher
             y += onOff.Height + gap;
             type.SetBounds(pad, y, w, type.Height);
             y += type.Height + gap;
-            // bottom up: Q mode, Q, frequency mode (shelves), frequency, gain
+            // bottom up: Q, frequency, gain
             int b = Height - pad;
-            b -= qMode.Height; qMode.SetBounds(pad, b, w, qMode.Height); b -= (int)(3 * s);
             b -= q.Height; q.SetBounds(pad, b, w, q.Height); b -= gap;
-            b -= freqMode.Height; freqMode.SetBounds(pad, b, w, freqMode.Height); b -= (int)(3 * s);
             b -= fc.Height; fc.SetBounds(pad, b, w, fc.Height); b -= gap;
             b -= gain.Height; gain.SetBounds(pad, b, w, gain.Height); b -= gap;
             slider.SetBounds(pad, y, w, Math.Max(40, b - y));
@@ -356,7 +360,10 @@ namespace DacEqSwitcher
         public event Action<int> BlockChanged;
         EqDoc doc;
         int block;
-        readonly FlowLayoutPanel tabs, strip;
+        readonly FlowLayoutPanel tabs, strip;   // strip: the columns, moved sideways inside view
+        readonly Panel view;
+        readonly SlimScroll scroll;
+        int offset;
         readonly Btn addChannel;
         readonly Label preTitle, peakLbl, autoLbl;
         readonly VSlider preSlider;
@@ -413,12 +420,14 @@ namespace DacEqSwitcher
             // preamp column
             preCol = new InsetPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, (int)(10 * s), 0) };
             preTitle = Ui.Text("Preamp", Theme.F(9.5f, FontStyle.Bold));
+            preTitle.BackColor = Theme.Inset;
             preSlider = new VSlider { Range = 24 };
             preSlider.Changing += () => { SetPreamp(preSlider.Value, true); };
             tip.SetToolTip(preSlider, "Lowers (or raises) everything, to leave room for boosts. Drag, scroll, double-click for 0 dB.");
             preBox = new NumBox { Suffix = "dB", Decimals = 2, OneDecimal = true, Min = -60, Max = 30, Nudge = (v, d, fine) => v + d * (fine ? 0.1 : 0.5) };
             preBox.Committed += v => SetPreamp(v, true);
             autoLbl = Ui.Text("Auto", Theme.Small, Theme.Text);
+            autoLbl.BackColor = Theme.Inset;
             swAuto = new Switch { AccessibleName = "Automatic preamp" };
             swAuto.Click += (o, e) =>
             {
@@ -439,10 +448,20 @@ namespace DacEqSwitcher
             grid.Controls.Add(preCol, 0, 1);
 
             // filters
-            strip = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, AutoScroll = true, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0), BackColor = Theme.Card };
-            strip.HandleCreated += (o, e) => Theme.DarkScrollBars(strip);
-            strip.Resize += (o, e) => SizeColumns();
-            grid.Controls.Add(strip, 1, 1);
+            // the columns scroll sideways with the app's own slim scroll bar (and Shift + wheel)
+            var stripArea = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0), Padding = new Padding(0), BackColor = Theme.Card };
+            stripArea.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            stripArea.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            view = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Card };
+            strip = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0), Padding = new Padding(0), BackColor = Theme.Card, Location = Point.Empty };
+            view.Controls.Add(strip);
+            view.Resize += (o, e) => { SizeColumns(); UpdateScroll(); };
+            strip.SizeChanged += (o, e) => UpdateScroll();
+            scroll = new SlimScroll { Dock = DockStyle.Fill, Margin = new Padding(0, (int)(8 * s), (int)(8 * s), 0) };
+            scroll.Scrolled += v => ScrollTo(v);
+            stripArea.Controls.Add(view, 0, 0);
+            stripArea.Controls.Add(scroll, 0, 1);
+            grid.Controls.Add(stripArea, 1, 1);
             Controls.Add(grid);
         }
 
@@ -635,7 +654,93 @@ namespace DacEqSwitcher
                 }));
             }
             strip.ResumeLayout();
+            foreach (Control c in strip.Controls) HookWheel(c);
             SizeColumns();
+            UpdateScroll();
+        }
+
+        void ScrollTo(int v)
+        {
+            int max = Math.Max(0, strip.Width - view.Width);
+            offset = Math.Max(0, Math.Min(max, v));
+            strip.Left = -offset;
+            scroll.Value = offset;
+        }
+
+        void UpdateScroll()
+        {
+            scroll.Content = strip.Width;
+            scroll.Page = view.Width;
+            scroll.Visible = strip.Width > view.Width + 1;
+            ScrollTo(offset);
+        }
+
+        /// Shift + wheel anywhere over the filters scrolls them sideways (the wheel alone moves the slider under it).
+        void HookWheel(Control c)
+        {
+            c.MouseWheel += (o, e) =>
+            {
+                if ((ModifierKeys & Keys.Shift) == 0 || !scroll.Visible) return;
+                ScrollTo(offset - Math.Sign(e.Delta) * (int)(126 * Theme.Scale));
+                var hm = e as HandledMouseEventArgs;
+                if (hm != null) hm.Handled = true;
+            };
+            foreach (Control k in c.Controls) HookWheel(k);
+        }
+
+        /// A slim scroll bar in the app's style: rounded thumb on a dark track; drag it, click the track, or use the wheel.
+        sealed class SlimScroll : Control
+        {
+            public int Content = 1, Page = 1, Value;
+            public event Action<int> Scrolled;
+            bool hover, drag;
+            int grabX, grabValue;
+
+            public SlimScroll()
+            {
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+                Height = (int)(10 * Theme.Scale);
+                Cursor = Cursors.Hand;
+            }
+
+            RectangleF Thumb()
+            {
+                float w = Math.Max(Width * (float)Page / Math.Max(1, Content), 40 * Theme.Scale);
+                float x = Content > Page ? (Width - w) * Value / (float)(Content - Page) : 0;
+                return new RectangleF(x, 0, w, Height);
+            }
+
+            void Go(int v) { var h = Scrolled; if (h != null) h(v); Invalidate(); }
+
+            protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                var t = Thumb();
+                if (e.X >= t.Left && e.X <= t.Right) { drag = true; grabX = e.X; grabValue = Value; Capture = true; }
+                else Go(Value + (e.X < t.Left ? -Page : Page) * 9 / 10);
+            }
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                if (!drag) return;
+                float track = Width - Thumb().Width;
+                if (track > 0) Go(grabValue + (int)((e.X - grabX) * (Content - Page) / track));
+            }
+            protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); drag = false; Capture = false; Invalidate(); }
+            protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Go(Value - Math.Sign(e.Delta) * (int)(126 * Theme.Scale)); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.Clear(Parent != null ? Parent.BackColor : Theme.Card);
+                Theme.Smooth(g);
+                float s = Theme.Scale, h = 6 * s, y = (Height - h) / 2;
+                Theme.Fill(g, Theme.Inset, new RectangleF(0, y, Width, h), h / 2);
+                var t = Thumb();
+                Theme.Fill(g, drag ? Theme.Accent : hover ? Theme.Muted : Theme.Dashed, new RectangleF(t.X, y, t.Width, h), h / 2);
+            }
         }
 
         static double Range(EqBlock bl)
@@ -646,7 +751,7 @@ namespace DacEqSwitcher
 
         void SizeColumns()
         {
-            int h = strip.ClientSize.Height - (strip.HorizontalScroll.Visible ? SystemInformation.HorizontalScrollBarHeight : 0) - 2;
+            int h = view.ClientSize.Height - 1;
             foreach (Control c in strip.Controls) c.Height = Math.Max(200, h);
         }
 
@@ -712,7 +817,11 @@ namespace DacEqSwitcher
             RebuildStrip();
             RebuildTabs();
             Fire();
-            BeginInvoke((Action)(() => strip.ScrollControlIntoView(strip.Controls[bl.Filters.Count - 1])));
+            BeginInvoke((Action)(() =>
+            {
+                var c = strip.Controls[bl.Filters.Count - 1];
+                if (c.Right - offset > view.Width) ScrollTo(c.Right + c.Margin.Right + (int)(126 * Theme.Scale) - view.Width);
+            }));
         }
     }
 }

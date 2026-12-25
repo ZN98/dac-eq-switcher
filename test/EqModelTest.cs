@@ -105,6 +105,22 @@ static class MT
             }
         }
 
+        // ---- the sliders show only Q: an imported bandwidth / slope / default width
+        foreach (var l in new[] { "Filter: ON PK Fc 1000 Hz Gain -3 dB BW Oct 1", "Filter: ON HS 12 dB Fc 5000 Hz Gain -5 dB",
+                                  "Filter: ON LSC 9 dB Fc 90 Hz Gain 6 dB", "Filter: ON LP Fc 18000 Hz", "Filter: ON NO Fc 60 Hz", "Filter: ON BP Fc 1000 Hz BW Oct 1.5" })
+        {
+            var f = EqFilter.Parse(l);
+            double eq = f.EquivalentQ();
+            f.UseQ();
+            Check(f.Line() == l, "shown as Q " + eq.ToString("0.###") + ", line untouched until edited: " + l);
+            Check(Diff(l, "Filter: ON " + EqFilter.Parse(l).Line().Split(new[] { "ON " }, StringSplitOptions.None)[1]) < 1e-9 && f.Mode == 'Q', "now held as a Q");
+            f.SetFc(f.Fc);   // no change: still the original line
+            var g = f.Clone(); g.SetGain(g.Gain + 0); g.Original = null;
+            Check(Diff(l, g.Line()) < 0.002 && g.Line().Contains(" Q ") && !g.Line().Contains("BW") , "written as Q once edited, same sound: " + g.Line());
+        }
+        var bw1 = EqFilter.Parse("Filter: ON PK Fc 1000 Hz Gain -3 dB BW Oct 1");
+        Check(Math.Abs(bw1.EquivalentQ() - 1.414) < 0.01, "1 octave is Q " + bw1.EquivalentQ().ToString("0.000") + " (about 1.41)");
+
         // ---- whole EQs
         string autoeq = "Preamp: -6.4 dB\r\nFilter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70\r\nFilter 2: ON PK Fc 3000 Hz Gain -2.1 dB Q 1.4\r\nFilter 3: ON HSC Fc 10000 Hz Gain 4 dB Q 0.7\r\n";
         string why;

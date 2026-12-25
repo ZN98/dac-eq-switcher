@@ -119,6 +119,25 @@ namespace DacEqSwitcher
             Edited();
         }
 
+        /// The Q that gives exactly this filter (whatever form the width was given in).
+        public double EquivalentQ()
+        {
+            if (Mode == 'Q') return Q;
+            var c = Clone();
+            c.SetMode('Q');
+            return c.Q;
+        }
+
+        /// Puts the width as a Q (same sound). The sliders show only Q, so an edited filter is written with Q;
+        /// filters that aren't edited keep their original line.
+        public void UseQ()
+        {
+            if (Mode == 'Q') return;
+            var original = Original;
+            SetMode('Q');
+            Original = original;   // only the form changed: until a value is edited, write the original line
+        }
+
         /// Shelves: switches between centre and corner frequency, moving Fc so the sound stays the same.
         public void SetCorner(bool corner)
         {

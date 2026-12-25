@@ -301,7 +301,7 @@ namespace DacEqSwitcher
             var g = e.Graphics;
             float s = Theme.Scale;
             var c = Enabled ? Theme.Text : Color.FromArgb(110, Theme.Text);
-            Theme.DrawText(g, t, Font, c, new Rectangle((int)(14 * s), 0, Width - (int)(40 * s), Height), TextFormatFlags.VerticalCenter);
+            Theme.DrawText(g, t, Font, c, new Rectangle((int)(14 * s), 0, Width - (int)(34 * s), Height), TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             int sz = (int)(12 * s);
             Icons.Paint(g, new Rectangle(Width - (int)(14 * s) - sz, (Height - sz) / 2, sz, sz), Theme.Muted, Icons.Chevron, 1.6f);
         }

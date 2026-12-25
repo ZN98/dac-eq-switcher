@@ -59,9 +59,13 @@ THE EQ EDITOR
       off without removing it; x removes it. "Add filter" puts a new one in the widest
       gap.
     - Every filter type Equalizer APO has: peak, low/high shelf, low/high-pass,
-      band-pass, notch and all-pass. The width can be a Q, a bandwidth in octaves, a
-      shelf slope in dB/oct, or Equalizer APO's fixed default. Shelves can use the centre
-      or corner frequency. Switching between these keeps the sound the same.
+      band-pass, notch and all-pass. Shelves come as "Low shelf" (the frequency is the
+      middle of the slope, as AutoEQ uses) and "Low shelf (corner)" (where it starts to
+      rise); switching between them keeps the sound the same.
+    - Width is always a Q. Presets written with a bandwidth in octaves, a shelf slope
+      (dB/oct) or Equalizer APO's default width play exactly as imported; their Q box
+      shows the Q that gives exactly the same filter, and a filter is written as Q only
+      once you change it.
     - GraphicEQ, Convolution, Delay and other commands from imported files show as cards
       next to the filters: they're kept as they were imported, and x removes them.
     - Export saves the EQ as an Equalizer APO .txt file (plus any files it uses).
