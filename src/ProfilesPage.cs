@@ -13,6 +13,8 @@ namespace DacEqSwitcher
         readonly ListBox list;
         readonly TextBox[] editors = new TextBox[3];   // both channels, left, right
         readonly Segmented tabs;
+        readonly TableLayoutPanel tabRow;
+        readonly Switch swSwap;
         readonly Label splitNote;
         int block;
         TextBox editor { get { return editors[block]; } }
@@ -87,6 +89,29 @@ namespace DacEqSwitcher
             tabs.Committed += i => ShowBlock(i);
             tip.SetToolTip(tabs, "Both channels: applied to left and right. Left / Right: only that side.\n" +
                                  "These follow the physical speakers or earpieces, also when Swap L/R is on.");
+            // Swap L/R belongs to the EQ: on for an IEM-style fit (left earpiece in the right ear) and the like
+            swSwap = new Switch { AccessibleName = "Swap left and right for this EQ", Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, 0, 0) };
+            swSwap.Click += (s, e) =>
+            {
+                if (editing == null) return;
+                Core.SetSwap(editing, swSwap.Checked);
+                Analyse();
+            };
+            tip.SetToolTip(swSwap, "Swaps the music's left and right channels before this EQ (only when this EQ is used),\n" +
+                                   "e.g. for earphones worn swapped. The Left/Right EQ stays with its own speaker or earpiece.");
+            var swapLbl = Ui.Text("Swap L/R", Theme.Body, Theme.Text);
+            swapLbl.Anchor = AnchorStyles.Right;
+            swapLbl.Margin = new Padding(16, 0, 10, 0);
+            tip.SetToolTip(swapLbl, tip.GetToolTip(swSwap));
+            tabRow = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 3, RowCount = 1, Height = 34, Margin = new Padding(0), BackColor = Theme.Card };
+            tabRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            tabRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            tabRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            tabs.Dock = DockStyle.Fill;
+            tabs.Margin = new Padding(0);
+            tabRow.Controls.Add(tabs, 0, 0);
+            tabRow.Controls.Add(swapLbl, 1, 0);
+            tabRow.Controls.Add(swSwap, 2, 0);
             splitNote = Ui.Text("", Theme.Small, Theme.Muted);
             splitNote.Dock = DockStyle.Top;
             splitNote.Padding = new Padding(0, 6, 0, 4);
@@ -98,7 +123,7 @@ namespace DacEqSwitcher
             for (int i = 2; i >= 0; i--) edCard.Controls.Add(editors[i]);
             edCard.Controls.Add(gap);
             edCard.Controls.Add(splitNote);
-            edCard.Controls.Add(tabs);
+            edCard.Controls.Add(tabRow);
             edCard.Controls.Add(empty);
             right.Controls.Add(edCard, 0, 0);
 
@@ -222,7 +247,8 @@ namespace DacEqSwitcher
             editing = name;
             bool has = name != null;
             empty.Visible = !has;
-            tabs.Visible = has;
+            tabRow.Visible = has;
+            swSwap.Checked = has && Core.SwapFor(name);
             btnRename.Enabled = btnDelete.Enabled = btnFiles.Enabled = has;
             ddRate.Visible = has;
             var split = ChannelBlocks.Separate(text ?? "");
@@ -297,7 +323,7 @@ namespace DacEqSwitcher
                 if (r.Notes.Any(n => n.Contains("skips it") || n.Contains("wasn't found") || n.Contains("ignores"))) c = Theme.Warn;
             }
             if (!r.Identical) parts.Add("Purple = left, blue = right");
-            if (Core.SwapOn) parts.Add("Swap L/R is on: the music is swapped before this EQ, so Left still means your left side");
+            if (Core.SwapFor(editing)) parts.Add("Swap L/R is on: the music is swapped before this EQ, so Left still means your left side");
             var files = Core.Profiles.Files(editing);
             if (files.Count > 0) details.Add("Files: " + string.Join(", ", files));
             info.Text = string.Join("  ·  ", parts);
@@ -439,6 +465,7 @@ namespace DacEqSwitcher
             try { Core.Profiles.Rename(from, to); } catch (Exception ex) { Shell.Error(ex.Message); return; }
             Core.Eapo.RemoveSynced(from);
             foreach (var r in Core.Settings.Rules) if (r.Profile == from) r.Profile = to;
+            Core.ProfileRenamed(from, to);
             if (Core.Settings.DefaultProfile == from) Core.Settings.DefaultProfile = to;
             Core.SaveSettings();
             Reload(to);
@@ -454,6 +481,7 @@ namespace DacEqSwitcher
             try { Core.Profiles.Delete(editing); } catch (Exception ex) { Shell.Error(ex.Message); return; }
             Core.Eapo.RemoveSynced(editing);
             foreach (var r in Core.Settings.Rules) if (r.Profile == editing) r.Profile = "";
+            Core.ProfileRenamed(editing, null);
             if (Core.Settings.DefaultProfile == editing) Core.Settings.DefaultProfile = "";
             Core.SaveSettings();
             SetDirty(false);

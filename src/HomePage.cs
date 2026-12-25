@@ -15,7 +15,7 @@ namespace DacEqSwitcher
         readonly Btn btnPause, btnPower;
         // hero
         readonly Label lblPlayingCaption, lblProfile, lblRule;
-        readonly Switch swEq, swSwap;
+        readonly Switch swEq;
         readonly ResponseGraph graph;
         // rules
         readonly FlowLayoutPanel ruleList;
@@ -48,11 +48,13 @@ namespace DacEqSwitcher
             grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
 
             // ---------------------------------------------------------- header
-            var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, Margin = new Padding(0, 0, 0, 12), BackColor = Theme.Bg };
+            var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 8, RowCount = 1, Margin = new Padding(0, 0, 0, 12), BackColor = Theme.Bg };
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 20));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             dot = new Dot { Size = new Size(10, 10), Anchor = AnchorStyles.Left };
@@ -67,12 +69,24 @@ namespace DacEqSwitcher
             btnPower.AccessibleName = "Standby";
             btnPower.Anchor = AnchorStyles.Right;
             btnPower.Click += (s, e) => TogglePower();
-            new ToolTip().SetToolTip(btnPower, "Standby / wake the DAC");
+            new ToolTip().SetToolTip(btnPower, "Puts the DAC itself in standby, or wakes it (like its own power button)");
             header.Controls.Add(dot, 0, 0);
             header.Controls.Add(lblDevice, 1, 0);
             header.Controls.Add(lblConn, 2, 0);
-            header.Controls.Add(btnPause, 4, 0);
-            header.Controls.Add(btnPower, 5, 0);
+            // EQ on/off sits with the other "whole app" controls
+            var eqLbl = Ui.Text("EQ");
+            eqLbl.Anchor = AnchorStyles.Right;
+            eqLbl.Margin = new Padding(0, 0, 10, 0);
+            swEq = new Switch { AccessibleName = "EQ", Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, 18, 0) };
+            swEq.Click += (s, e) => { Core.SetEqOn(swEq.Checked); RefreshState(); };
+            const string eqTip = "EQ on/off: off passes the sound through untouched (rules keep watching the DAC)";
+            new ToolTip().SetToolTip(swEq, eqTip);
+            new ToolTip().SetToolTip(eqLbl, eqTip);
+            new ToolTip().SetToolTip(btnPause, "Lets go of the DAC so Topping Tune / Topping Home can use it.\nThe EQ stays on; rules switch again when you resume.");
+            header.Controls.Add(eqLbl, 4, 0);
+            header.Controls.Add(swEq, 5, 0);
+            header.Controls.Add(btnPause, 6, 0);
+            header.Controls.Add(btnPower, 7, 0);
             grid.Controls.Add(header, 0, 0);
             grid.SetColumnSpan(header, 3);
 
@@ -94,15 +108,6 @@ namespace DacEqSwitcher
             names.Controls.Add(lblProfile);
             names.Controls.Add(lblRule);
             top.Controls.Add(names, 0, 0);
-            var switches = new TableLayoutPanel { ColumnCount = 2, RowCount = 2, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
-            swEq = new Switch { AccessibleName = "EQ" };
-            swEq.Click += (s, e) => { Core.SetEqOn(swEq.Checked); RefreshState(); };
-            AddSwitch(switches, "EQ", swEq, 0);
-            swSwap = new Switch { AccessibleName = "Swap left and right" };
-            swSwap.Click += (s, e) => { Core.SetSwap(swSwap.Checked); RefreshState(); };
-            AddSwitch(switches, "Swap L/R", swSwap, 1);
-            new ToolTip().SetToolTip(swSwap, "Swaps the music's left and right channels before the EQ,\nso each side's EQ stays with its own speaker or earpiece.");
-            top.Controls.Add(switches, 1, 0);
             heroGrid.Controls.Add(top, 0, 0);
 
             // the graph draws its own 20 Hz / 1 kHz / 20 kHz labels under the curve, each at its true place on the log axis
@@ -211,18 +216,6 @@ namespace DacEqSwitcher
             Controls.Add(grid);
         }
 
-        static void AddSwitch(TableLayoutPanel t, string label, Switch sw, int row)
-        {
-            var l = Ui.Text(label);
-            l.Anchor = AnchorStyles.Right;
-            l.Margin = new Padding(0, 0, 10, 0);
-            sw.Anchor = AnchorStyles.Left;
-            sw.Margin = new Padding(0, row == 0 ? 0 : 10, 0, 0);
-            l.Margin = new Padding(0, row == 0 ? 0 : 10, 10, 0);
-            t.Controls.Add(l, 0, row);
-            t.Controls.Add(sw, 1, row);
-        }
-
         static Control Setting(Label l, Control c, Padding m)
         {
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = m };
@@ -253,19 +246,19 @@ namespace DacEqSwitcher
 
             // hero
             swEq.Checked = Core.EqOn;
-            swSwap.Checked = Core.SwapOn;
             if (!Core.EqOn)
             {
                 lblProfile.Text = "Off";
                 lblProfile.ForeColor = Theme.Muted;
-                lblRule.Text = "EQ is switched off";
+                lblRule.Text = "EQ is switched off" + (Core.SwapOn ? "  ·  L/R still swapped (" + Core.ActiveProfile + ")" : "");
             }
             else
             {
                 lblProfile.Text = string.IsNullOrEmpty(Core.ActiveProfile) ? "No EQ" : Core.ActiveProfile;
                 lblProfile.ForeColor = string.IsNullOrEmpty(Core.ActiveProfile) ? Theme.Muted : Theme.Text;
-                lblRule.Text = !connected ? (Core.ActiveProfile == null ? m.Status : "Kept while the DAC is away")
-                             : Core.ActiveRule != null ? "Rule: " + Core.RuleText(Core.ActiveRule) : "No rule matches";
+                lblRule.Text = (!connected ? (Core.ActiveProfile == null ? m.Status : "Kept while the DAC is away")
+                             : Core.ActiveRule != null ? "Rule: " + Core.RuleText(Core.ActiveRule) : "No rule matches")
+                             + (Core.SwapOn ? "  ·  L/R swapped" : "");
             }
             RefreshGraph();
             RefreshRules();

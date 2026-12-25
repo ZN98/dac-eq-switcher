@@ -48,9 +48,10 @@ DAC CONTROLS
 LEFT, RIGHT AND SWAP L/R
   Each EQ has three blocks: Both channels, Left and Right (tabs above the editor).
   Left and Right always mean your left and right speaker or earpiece.
-    - Swap L/R (Home, or the tray menu) swaps the music's left and right channels before
-      the EQ, e.g. for speakers or IEMs placed the other way round. Each side keeps its own
-      EQ. It's one switch for all EQs, remembered, and works with the EQ on or off.
+    - Swap L/R (EQ profiles page, next to the tabs) swaps the music's left and right
+      channels before the EQ, e.g. for IEMs worn the other way round. Each side keeps its
+      own EQ. It belongs to that EQ: it only applies when a rule picks that EQ (so each
+      output can differ), and stays while the EQ switch is off. Home shows "L/R swapped".
     - EQs that use Copy, If, Include or other channels than left/right are kept as one
       block, as splitting them could change what they do.
 
@@ -88,11 +89,13 @@ IF THE EQ STOPS AFTER RECONNECTING THE DAC
   Using the same USB port every time usually keeps Windows from making a new device.
 
 GOOD TO KNOW
-  - EQ on/off: the EQ switch on Home, "EQ on" in the tray menu, or
+  - EQ on/off: the EQ switch at the top of Home, "EQ on" in the tray menu, or
     middle-click the tray icon. Off bypasses Equalizer APO's EQ (the tray icon becomes
     a hollow ring); on puts back whatever your rules pick. It's remembered across restarts.
   - Pause (tray menu or Home) frees the DAC so Topping Tune / Topping Home can
-    connect. Only one program can talk to the DAC at a time.
+    connect. Only one program can talk to the DAC at a time. The EQ stays on; rules
+    switch again when you resume.
+  - The power button on Home puts the DAC itself in standby or wakes it.
   - Input, gain and filter on the DX1 II can only be learned when you change them on
     the DAC (asking for them would reset them, so the app never does). Until then the
     app uses the value it last saw.

@@ -38,7 +38,8 @@ namespace DacEqSwitcher
         [DataMember] public bool EqOff;               // master switch; default (false) = EQ on
         [DataMember] public string LastProfile;       // last EQ the rules picked, used until the DAC is seen
         [DataMember] public bool MuteOptical;               // DX1 II mute also mutes the optical output
-        [DataMember] public bool SwapChannels;              // left and right swapped before the EQ
+        [DataMember] public bool SwapChannels;              // old (2.5): one global swap; moved into SwapProfiles on load
+        [DataMember] public List<string> SwapProfiles = new List<string>();   // EQ profiles with left and right swapped before the EQ
         [DataMember] public bool NoAutoApoRepair;           // default (false): put Equalizer APO back on a reconnected DAC
 
         void Fix()
@@ -47,6 +48,7 @@ namespace DacEqSwitcher
             foreach (var r in Rules) { if (r.Conditions == null) r.Conditions = new List<Condition>(); if (r.Profile == null) r.Profile = ""; }
             if (DefaultProfile == null) DefaultProfile = "";
             if (LastSeen == null) LastSeen = new Dictionary<string, int>();
+            if (SwapProfiles == null) SwapProfiles = new List<string>();
         }
 
         static DataContractJsonSerializer Ser()
@@ -352,6 +354,13 @@ namespace DacEqSwitcher
         {
             Directory.CreateDirectory(Paths.Data);
             Settings = Settings.Load(Paths.Settings);
+            if (Settings.SwapChannels)
+            {
+                // 2.5 had one Swap L/R for everything: keep it on for every EQ that existed, now per EQ
+                foreach (var n in Profiles.Names()) if (!Settings.SwapProfiles.Contains(n)) Settings.SwapProfiles.Add(n);
+                Settings.SwapChannels = false;
+                SaveSettings();
+            }
             Updater = new Updater(() => Eapo.InstallDir);
             Monitor.Changed += OnMonitor;
             EqText.DefaultBaseDir = Eapo.ConfigDir;
@@ -487,17 +496,26 @@ namespace DacEqSwitcher
 
         const string OffText = "# DAC EQ Switcher: EQ switched off\r\n";
 
-        /// Swap the music's left and right before the EQ, so the Left/Right EQ stays with the
-        /// physical left/right speaker or earpiece. Independent of the EQ switch.
-        public bool SwapOn { get { return Settings.SwapChannels; } }
+        /// Swap L/R, part of each EQ profile: the music's left and right are swapped before the EQ,
+        /// so the Left/Right EQ stays with the physical left/right speaker or earpiece. It follows
+        /// the EQ the rules pick, also while the EQ switch is off.
+        public bool SwapFor(string profile) { return !string.IsNullOrEmpty(profile) && Settings.SwapProfiles.Contains(profile); }
+        public bool SwapOn { get { return SwapFor(ActiveProfile); } }
 
-        public void SetSwap(bool on)
+        public void SetSwap(string profile, bool on)
         {
-            if (on == SwapOn) return;
-            Settings.SwapChannels = on;
+            if (string.IsNullOrEmpty(profile) || on == SwapFor(profile)) return;
+            if (on) Settings.SwapProfiles.Add(profile); else Settings.SwapProfiles.RemoveAll(p => p == profile);
             SaveSettings();
-            Log.Write(on ? "left/right swapped" : "left/right normal");
+            Log.Write(profile + (on ? ": left/right swapped" : ": left/right normal"));
             Changed();
+        }
+
+        /// Keeps per-EQ settings (Swap L/R) with an EQ that was renamed or deleted (to = null).
+        public void ProfileRenamed(string from, string to)
+        {
+            bool had = Settings.SwapProfiles.RemoveAll(p => p == from) > 0;
+            if (had && to != null && !Settings.SwapProfiles.Contains(to)) Settings.SwapProfiles.Add(to);
         }
 
         public const string SwapText = "# DAC EQ Switcher: left and right swapped (Swap L/R)\r\nChannel: all\r\nCopy: L=R R=L\r\n";
