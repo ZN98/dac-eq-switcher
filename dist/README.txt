@@ -23,9 +23,9 @@ GETTING STARTED
      or an impulse response .wav/.flac for convolution), or click New and build one with
      the sliders (see THE EQ EDITOR). Home shows the response graph.
   4. Home > EQ > New rule: add rules such as "Output is Headphones -> use EM6L".
-     Rules are checked top to bottom (reorder them on the Rules page); the first
-     match wins. To change a rule's EQ, click it on Home and pick another saved EQ
-     from the list (the same menu has "Edit <EQ>..." and "Edit rule...").
+     Rules are checked top to bottom; the first match wins, and "When no rule matches"
+     picks the EQ otherwise. Click a rule on Home to pick another saved EQ for it; the
+     same menu has Edit <EQ>, Edit rule, Move up / Move down and Delete rule.
   5. Settings (gear icon): tick "Start with Windows". Close the window: the app keeps running in the
      notification area (click its icon to reopen it).
 
@@ -48,7 +48,8 @@ DAC CONTROLS
 THE EQ EDITOR
   Each EQ is edited with sliders, like Peace. Changes are saved, and heard if that EQ is
   playing, as you make them.
-    - Preamp (top left): type a value, or scroll over it. "Auto" sets it for you: it measures the combined
+    - Preamp (top left): type a value, or scroll over it. The "A" button sets it for you
+      (the box then shows the value it chose and can't be typed in until A is off): it measures the combined
       response of every filter on both channels (overlapping boosts add up exactly as
       they really do, not by adding gains), up to the top frequency your DAC's sample
       rate allows, and lowers the preamp just enough that nothing goes above 0 dB.
@@ -73,14 +74,14 @@ THE EQ EDITOR
       as imported but can't be shown as sliders: edit the file and import it again.
 
 LEFT, RIGHT AND SWAP L/R
-  Every EQ has an "All" tab. "+" adds a Left or Right tab for one side only: it starts
-  empty and adds to the All EQ, which stays as it is. On a Left or Right tab the preamp
-  box sets that side's level. Right-click a tab
-  to remove it. Left and Right always mean your left and right speaker or earpiece.
+  Every EQ starts with one "All" tab. "+" adds another tab: All, Left or Right, as many
+  of each as you like (a second Left is "Left 2"). Each starts empty and applies on top
+  of the tabs before it, in order; its preamp box sets that tab's level. Right-click a
+  tab to remove it. Left and Right always mean your left and right speaker or earpiece.
     - Swap L/R (top right of the editor) swaps the music's left and right channels
       before the EQ, e.g. for IEMs worn the other way round. Each side keeps its own EQ.
       It belongs to that EQ: it only applies when a rule picks that EQ (so each output
-      can differ), and stays while the EQ switch is off. Home shows "L/R swapped".
+      can differ), and stays while the EQ switch is off.
 
 EQUALIZER APO COMMANDS
   An EQ can use anything Equalizer APO understands: Preamp, Filter (PK/PEQ/Modal, LP/HP,
@@ -98,8 +99,8 @@ EQUALIZER APO COMMANDS
     - Convolution impulse responses must match the DAC's sample rate, or Equalizer APO
       skips them. Use "If: sampleRate == 44100" ... "EndIf:" to pick one per rate.
     - Files an EQ uses (impulse responses, included files) are kept with it: importing
-      brings them along, and the Files button adds (as a convolution on the tab shown)
-      or removes impulse responses. The EQ and its files
+      brings them along. The Convolution button adds an impulse response to the tab
+      shown; x on its card removes it. The EQ and its files
       are copied into Equalizer APO's config folder when it's in use.
     - Equalizer APO's command names are case-sensitive ("preamp:" is ignored); importing
       corrects them, and the note under the editor flags lines Equalizer APO won't read.

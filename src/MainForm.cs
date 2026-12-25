@@ -36,7 +36,7 @@ namespace DacEqSwitcher
         public readonly DacActions Actions;
         readonly Panel host;
         readonly RailButton[] rail;
-        readonly Page[] pages = new Page[4];
+        readonly Page[] pages = new Page[3];
         int current = -1;
 
         public MainForm(AppCore core, TrayApp app)
@@ -60,8 +60,7 @@ namespace DacEqSwitcher
             var railPanel = new RailPanel { Dock = DockStyle.Left, Width = 64 };
             rail = new[]
             {
-                new RailButton("Home", Icons.Home), new RailButton("EQ profiles", Icons.Wave),
-                new RailButton("Rules", Icons.Rules), new RailButton("Settings", Icons.Gear),
+                new RailButton("Home", Icons.Home), new RailButton("EQ profiles", Icons.Wave), new RailButton("Settings", Icons.Gear),
             };
             for (int i = 0; i < rail.Length; i++)
             {
@@ -93,8 +92,8 @@ namespace DacEqSwitcher
         {
             float s = Theme.Scale;
             int x = (p.Width - rail[0].Width) / 2, y = (int)(16 * s);
-            for (int i = 0; i < 3; i++) { rail[i].Location = new Point(x, y); y += rail[i].Height + (int)(8 * s); }
-            rail[3].Location = new Point(x, p.Height - rail[3].Height - (int)(16 * s));
+            for (int i = 0; i < 2; i++) { rail[i].Location = new Point(x, y); y += rail[i].Height + (int)(8 * s); }
+            rail[2].Location = new Point(x, p.Height - rail[2].Height - (int)(16 * s));
         }
 
         protected override void OnShown(EventArgs e)
@@ -115,7 +114,6 @@ namespace DacEqSwitcher
             {
                 case 0: return new HomePage(core, this);
                 case 1: return new ProfilesPage(core, this);
-                case 2: return new RulesPage(core, this);
                 default: return new SettingsPage(core, this);
             }
         }

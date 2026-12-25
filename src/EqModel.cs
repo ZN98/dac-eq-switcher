@@ -278,92 +278,115 @@ namespace DacEqSwitcher
         }
     }
 
-    /// One channel block (All, Left or Right): its preamp, its filters and any other lines
+    /// One channel section (All, Left or Right): its preamp, its filters and any other lines
     /// (GraphicEQ, Convolution, Delay, IIR filters, comments …) kept exactly as they are.
+    /// An EQ can have several sections for the same channel; they apply one after another.
     sealed class EqBlock
     {
+        public string Channel = "all";   // "all", "L" or "R"
         public double Preamp;
         public List<EqFilter> Filters = new List<EqFilter>();
         public List<string> Other = new List<string>();
-        public bool Added;   // shown as a tab (Left/Right), even while empty
 
         public bool IsEmpty { get { return Preamp == 0 && Filters.Count == 0 && Other.All(l => l.Trim().Length == 0); } }
 
         public EqBlock Clone()
         {
-            return new EqBlock { Preamp = Preamp, Added = Added, Filters = Filters.Select(f => f.Clone()).ToList(), Other = new List<string>(Other) };
+            return new EqBlock { Channel = Channel, Preamp = Preamp, Filters = Filters.Select(f => f.Clone()).ToList(), Other = new List<string>(Other) };
         }
     }
 
-    /// An EQ as the sliders see it: All, Left and Right blocks (ChannelBlocks), each with a preamp
-    /// and filters. Converts to and from ordinary Equalizer APO text.
+    /// An EQ as the sliders see it: sections for all channels, left or right (the first is always
+    /// all channels), each with a preamp and filters. Converts to and from ordinary Equalizer APO text.
     sealed class EqDoc
     {
         public const string AutoMarker = "# DAC EQ Switcher: automatic preamp";
-        public EqBlock[] Blocks = { new EqBlock { Added = true }, new EqBlock(), new EqBlock() };
+        public List<EqBlock> Blocks = new List<EqBlock> { new EqBlock() };
         public List<string> Header = new List<string>();   // comments at the top
         public bool AutoPreamp;
 
         static readonly Regex RePreamp = new Regex(@"^\s*([-+0-9.eE]+)\s*dB\s*$");
+        static readonly HashSet<string> KeepWhole = new HashSet<string>
+            { "Copy", "If", "ElseIf", "Else", "EndIf", "Eval", "Include", "Stage", "Device", "VSTPlugin", "LoudnessCorrection" };
 
         public EqDoc Clone()
         {
-            return new EqDoc { Blocks = Blocks.Select(b => b.Clone()).ToArray(), Header = new List<string>(Header), AutoPreamp = AutoPreamp };
+            return new EqDoc { Blocks = Blocks.Select(b => b.Clone()).ToList(), Header = new List<string>(Header), AutoPreamp = AutoPreamp };
         }
 
-        /// The EQ as sliders, or null with the reason it can only be edited as text.
+        /// "all", "L" or "R" for a Channel line's channels, or null for anything else.
+        static string ChannelOf(string value)
+        {
+            var words = new HashSet<string>(value.ToUpperInvariant().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries));
+            if (words.Contains("ALL") || words.SetEquals(new[] { "L", "R" }) || words.SetEquals(new[] { "1", "2" })) return "all";
+            if (words.SetEquals(new[] { "L" }) || words.SetEquals(new[] { "1" })) return "L";
+            if (words.SetEquals(new[] { "R" }) || words.SetEquals(new[] { "2" })) return "R";
+            return null;
+        }
+
+        /// The EQ as sliders, or null with the reason it can only be played as imported.
         public static EqDoc Parse(string text, out string reason)
         {
             reason = null;
-            var split = ChannelBlocks.Separate(text ?? "");
-            if (!split.Separated) { reason = split.Reason; return null; }
             var doc = new EqDoc();
-            for (int b = 0; b < 3; b++)
+            var block = doc.Blocks[0];
+            var pending = new List<string>();
+            bool started = false, blockUsed = false;
+            foreach (var raw in EqText.SplitLines(text ?? ""))
             {
-                var block = doc.Blocks[b];
-                block.Added = b == 0 || split.Blocks[b].Trim().Length > 0;
-                var pending = new List<string>();
-                bool started = false;
-                foreach (var raw in EqText.SplitLines(split.Blocks[b]))
+                string line = raw.TrimEnd();
+                string t = line.Trim();
+                if (t.Length == 0) continue;
+                if (t.StartsWith("#"))
                 {
-                    string line = raw.TrimEnd();
-                    string t = line.Trim();
-                    if (t.Length == 0) continue;
-                    if (t.StartsWith("#"))
-                    {
-                        if (t == AutoMarker) { doc.AutoPreamp = true; continue; }
-                        if (b == 0 && !started) doc.Header.Add(line); else pending.Add(line);
-                        continue;
-                    }
-                    started = true;
-                    string cmd = EqText.CommandOf(line);
-                    if (cmd == "Preamp")
-                    {
-                        var m = RePreamp.Match(line.Substring(line.IndexOf(':') + 1).Replace(',', '.'));
-                        double v;
-                        if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v))
-                        {
-                            block.Preamp += v;
-                            pending.Clear();   // a comment above the preamp is about the preamp
-                            continue;
-                        }
-                    }
-                    else if (cmd == "Filter")
-                    {
-                        var f = EqFilter.Parse(line);
-                        if (f != null) { f.Comments.AddRange(pending); pending.Clear(); block.Filters.Add(f); continue; }
-                    }
+                    if (t == AutoMarker) { doc.AutoPreamp = true; continue; }
+                    if (!started) doc.Header.Add(line); else pending.Add(line);
+                    continue;
+                }
+                started = true;
+                string cmd = EqText.CommandOf(line);
+                if (cmd != null && KeepWhole.Contains(cmd)) { reason = "it uses " + cmd + ", which depends on order or mixes channels"; return null; }
+                if (cmd == "Channel")
+                {
+                    string ch = ChannelOf(line.Substring(line.IndexOf(':') + 1));
+                    if (ch == null) { reason = "it selects channels other than left and right"; return null; }
                     block.Other.AddRange(pending);
                     pending.Clear();
-                    block.Other.Add(line);
+                    if (!blockUsed && doc.Blocks.Count > 1) block.Channel = ch;            // a Channel line right after another
+                    else if (!blockUsed && ch == "all") { }                                  // "Channel: all" at the start
+                    else { block = new EqBlock { Channel = ch }; doc.Blocks.Add(block); }
+                    blockUsed = false;
+                    continue;
+                }
+                blockUsed = true;
+                if (cmd == "Preamp")
+                {
+                    var m = RePreamp.Match(line.Substring(line.IndexOf(':') + 1).Replace(',', '.'));
+                    double v;
+                    if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+                    {
+                        block.Preamp += v;
+                        pending.Clear();   // a comment above the preamp is about the preamp
+                        continue;
+                    }
+                }
+                else if (cmd == "Filter")
+                {
+                    var f = EqFilter.Parse(line);
+                    if (f != null) { f.Comments.AddRange(pending); pending.Clear(); block.Filters.Add(f); continue; }
                 }
                 block.Other.AddRange(pending);
-                block.Preamp = Math.Round(block.Preamp, 4);
+                pending.Clear();
+                block.Other.Add(line);
             }
+            block.Other.AddRange(pending);
+            // a section left empty at the end ("Channel: all" closing the file) isn't a tab
+            while (doc.Blocks.Count > 1 && doc.Blocks[doc.Blocks.Count - 1].IsEmpty) doc.Blocks.RemoveAt(doc.Blocks.Count - 1);
+            foreach (var b in doc.Blocks) b.Preamp = Math.Round(b.Preamp, 4);
             return doc;
         }
 
-        public string BlockText(int b)
+        List<string> BlockLines(int b)
         {
             var block = Blocks[b];
             var lines = new List<string>();
@@ -376,12 +399,28 @@ namespace DacEqSwitcher
                 lines.Add("Preamp: " + EqFilter.Num(block.Preamp, 2) + " dB");
             foreach (var f in block.Filters) { lines.AddRange(f.Comments); lines.Add(f.Line()); }
             lines.AddRange(block.Other);
-            return string.Join("\r\n", lines);
+            return lines;
         }
 
         public string ToText()
         {
-            return ChannelBlocks.Compose(Enumerable.Range(0, 3).Select(BlockText).ToArray()).TrimEnd('\r', '\n') + "\r\n";
+            var sb = new System.Text.StringBuilder();
+            bool any = false, needAll = false;
+            for (int b = 0; b < Blocks.Count; b++)
+            {
+                var lines = BlockLines(b);
+                if (b > 0 && Blocks[b].IsEmpty) continue;
+                if (b > 0)
+                {
+                    if (any) sb.Append("\r\n");
+                    sb.Append("Channel: ").Append(Blocks[b].Channel).Append("\r\n");
+                    needAll = Blocks[b].Channel != "all";
+                }
+                foreach (var l in lines) sb.Append(l).Append("\r\n");
+                if (lines.Count > 0) any = true;
+            }
+            if (needAll) sb.Append("\r\nChannel: all\r\n");
+            return sb.ToString();
         }
 
         /// The text with the All preamp at 0 dB, to measure how much the rest boosts.

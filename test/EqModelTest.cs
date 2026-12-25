@@ -125,11 +125,11 @@ static class MT
         string autoeq = "Preamp: -6.4 dB\r\nFilter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70\r\nFilter 2: ON PK Fc 3000 Hz Gain -2.1 dB Q 1.4\r\nFilter 3: ON HSC Fc 10000 Hz Gain 4 dB Q 0.7\r\n";
         string why;
         var doc = EqDoc.Parse(autoeq, out why);
-        Check(doc != null && doc.Blocks[0].Preamp == -6.4 && doc.Blocks[0].Filters.Count == 3 && !doc.Blocks[1].Added, "an AutoEQ file: preamp and three filters, all channels");
+        Check(doc != null && doc.Blocks[0].Preamp == -6.4 && doc.Blocks[0].Filters.Count == 3 && doc.Blocks.Count == 1, "an AutoEQ file: preamp and three filters, all channels");
         Check(Diff(autoeq, doc.ToText()) < 1e-9, "written back unchanged in sound");
         string lr = "# measured with a coupler\r\nPreamp: -3 dB\r\nFilter: ON PK Fc 100 Hz Gain 2 dB Q 1\r\nGraphicEQ: 20 0; 1000 -2; 20000 0\r\nChannel: L\r\n# left bud\r\nFilter: ON PK Fc 5000 Hz Gain -4 dB Q 3\r\nChannel: R\r\nPreamp: -0.5 dB\r\nFilter: ON PK Fc 6000 Hz Gain 2 dB Q 2\r\nDelay: 0.1 ms\r\nChannel: all\r\n";
         doc = EqDoc.Parse(lr, out why);
-        Check(doc != null && doc.Blocks[1].Added && doc.Blocks[2].Added && doc.Blocks[1].Filters.Count == 1 && doc.Blocks[2].Preamp == -0.5
+        Check(doc != null && doc.Blocks.Count == 3 && doc.Blocks[1].Channel == "L" && doc.Blocks[2].Channel == "R" && doc.Blocks[1].Filters.Count == 1 && doc.Blocks[2].Preamp == -0.5
               && doc.Blocks[0].Other.Any(l => l.StartsWith("GraphicEQ")) && doc.Blocks[2].Other.Any(l => l.StartsWith("Delay")), "Left and Right blocks, per-channel preamp, other commands kept");
         Check(doc.Header.Contains("# measured with a coupler") && doc.Blocks[1].Filters[0].Comments.Contains("# left bud"), "comments kept with what they describe");
         Check(Diff(lr, doc.ToText()) < 1e-9, "Left/Right EQ written back unchanged in sound");
@@ -138,10 +138,24 @@ static class MT
         Check(EqDoc.Parse("Copy: L=R R=L\r\nFilter: ON PK Fc 1000 Hz Gain 1 dB Q 1", out why) == null && why.Contains("Copy"), "an EQ that mixes channels stays text-only: " + why);
         Check(EqDoc.Parse("Channel: C\r\nPreamp: -1 dB", out why) == null, "an EQ for other channels stays text-only: " + why);
         var fresh = new EqDoc();
-        fresh.Blocks[1].Added = true;
-        Check(fresh.ToText().Trim() == "", "an added but empty Left block writes nothing");
+        fresh.Blocks.Add(new EqBlock { Channel = "L" });
+        Check(fresh.ToText().Trim() == "", "an added but empty Left tab writes nothing");
         fresh.Blocks[1].Filters.Add(new EqFilter { Fc = 2000, Gain = 3, Q = 2 });
         Check(fresh.ToText().Contains("Channel: L") && EqDoc.Parse(fresh.ToText(), out why).Blocks[1].Filters.Count == 1, "a Left filter goes under Channel: L");
+
+        // ---- several tabs for the same channel, in order
+        var multi = new EqDoc();
+        multi.Blocks[0].Filters.Add(new EqFilter { Fc = 100, Gain = 2, Q = 1 });
+        multi.Blocks.Add(new EqBlock { Channel = "L", Filters = { new EqFilter { Fc = 3000, Gain = -2, Q = 2 } } });
+        multi.Blocks.Add(new EqBlock { Channel = "all", Filters = { new EqFilter { Fc = 8000, Gain = 1, Q = 1 } } });
+        multi.Blocks.Add(new EqBlock { Channel = "L", Filters = { new EqFilter { Fc = 5000, Gain = 4, Q = 3 } } });
+        string mt = multi.ToText();
+        var back = EqDoc.Parse(mt, out why);
+        Check(back != null && string.Join(",", back.Blocks.Select(b => b.Channel)) == "all,L,all,L" && back.ToText() == mt,
+              "All, Left, All, Left stay four tabs in order: " + mt.Replace("\r\n", " | "));
+        Check(mt.TrimEnd().EndsWith("Channel: all"), "the file ends back on all channels");
+        string merged = "Filter: ON PK Fc 100 Hz Gain 2 dB Q 1\r\nFilter: ON PK Fc 8000 Hz Gain 1 dB Q 1\r\nChannel: L\r\nFilter: ON PK Fc 3000 Hz Gain -2 dB Q 2\r\nFilter: ON PK Fc 5000 Hz Gain 4 dB Q 3\r\nChannel: all";
+        Check(Diff(mt, merged) < 1e-9, "and sound the same as one All and one Left with those filters");
 
         // ---- automatic preamp
         foreach (var txt in new[]

@@ -138,7 +138,10 @@ namespace DacEqSwitcher
                 Icons.Paint(g, new Rectangle(x, (Height - sz) / 2, sz, sz), text, Icon, 1.6f);
                 x += iconW;
             }
-            Theme.DrawText(g, Text, Font, text, new Rectangle(x, 0, Width - x, Height), TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+            if (Icon == null && kind != Kinds.Link)
+                Theme.DrawText(g, Text, Font, text, new Rectangle(0, 0, Width, Height), TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            else
+                Theme.DrawText(g, Text, Font, text, new Rectangle(x, 0, Width - x, Height), TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
         }
     }
 

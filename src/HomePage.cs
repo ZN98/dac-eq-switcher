@@ -69,7 +69,6 @@ namespace DacEqSwitcher
             btnPower.AccessibleName = "Standby";
             btnPower.Anchor = AnchorStyles.Right;
             btnPower.Click += (s, e) => TogglePower();
-            new ToolTip().SetToolTip(btnPower, "Puts the DAC itself in standby, or wakes it (like its own power button)");
             header.Controls.Add(dot, 0, 0);
             header.Controls.Add(lblDevice, 1, 0);
             header.Controls.Add(lblConn, 2, 0);
@@ -79,10 +78,6 @@ namespace DacEqSwitcher
             eqLbl.Margin = new Padding(0, 0, 10, 0);
             swEq = new Switch { AccessibleName = "EQ", Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, 18, 0) };
             swEq.Click += (s, e) => { Core.SetEqOn(swEq.Checked); RefreshState(); };
-            const string eqTip = "EQ on/off: off passes the sound through untouched (rules keep watching the DAC)";
-            new ToolTip().SetToolTip(swEq, eqTip);
-            new ToolTip().SetToolTip(eqLbl, eqTip);
-            new ToolTip().SetToolTip(btnPause, "Lets go of the DAC so Topping Tune / Topping Home can use it.\nThe EQ stays on; rules switch again when you resume.");
             header.Controls.Add(eqLbl, 4, 0);
             header.Controls.Add(swEq, 5, 0);
             header.Controls.Add(btnPause, 6, 0);
@@ -147,7 +142,7 @@ namespace DacEqSwitcher
             btnNewRule.Height = 40;
             btnNewRule.Radius = 10;
             btnNewRule.Margin = new Padding(0, 8, 0, 0);
-            btnNewRule.Click += (s, e) => { if (RulesPage.AddRule(Core, Shell)) RefreshState(); };
+            btnNewRule.Click += (s, e) => { if (Rules.AddRule(Core, Shell)) RefreshState(); };
             rulesGrid.Controls.Add(btnNewRule, 0, 2);
             rulesCard.Controls.Add(rulesGrid);
             grid.Controls.Add(rulesCard, 2, 1);
@@ -264,7 +259,7 @@ namespace DacEqSwitcher
             {
                 lblProfile.Text = "Off";
                 lblProfile.ForeColor = Theme.Muted;
-                lblRule.Text = "EQ is switched off" + (Core.SwapOn ? "  ·  L/R still swapped (" + Core.ActiveProfile + ")" : "");
+                lblRule.Text = "EQ is switched off";
             }
             else
             {
@@ -273,7 +268,6 @@ namespace DacEqSwitcher
                 var notes = new List<string>();
                 if (!connected && Core.ActiveProfile != null) notes.Add("Kept while the DAC is away");
                 else if (connected && Core.ActiveRule == null) notes.Add("No rule matches");
-                if (Core.SwapOn) notes.Add("L/R swapped");
                 lblRule.Text = string.Join("  ·  ", notes);
             }
             lblRule.Visible = lblRule.Text.Length > 0;
@@ -315,7 +309,8 @@ namespace DacEqSwitcher
         void RefreshRules()
         {
             var rules = Core.Settings.Rules;
-            string key = string.Join("\n", rules.Select(r => Core.RuleText(r) + "|" + r.Profile + "|" + (r == Core.ActiveRule && Core.Monitor.Connected)));
+            string key = string.Join("\n", rules.Select(r => Core.RuleText(r) + "|" + r.Profile + "|" + (r == Core.ActiveRule && Core.Monitor.Connected)))
+                       + "\n" + Core.Settings.DefaultProfile + "|" + (Core.ActiveRule == null && Core.Monitor.Connected);
             if (key == rulesKey) return;
             rulesKey = key;
             ruleList.SuspendLayout();
@@ -333,9 +328,19 @@ namespace DacEqSwitcher
                     AccessibleName = Core.RuleText(r) + ": " + r.Profile,
                 };
                 it.Click += (s, e) => ShowEqMenu(rule, it);
-                new ToolTip().SetToolTip(it, "Choose the EQ for this rule");
                 ruleList.Controls.Add(it);
             }
+            // the EQ used when no rule matches
+            var other = new RuleItem
+            {
+                Condition = "When no rule matches",
+                Profile = string.IsNullOrEmpty(Core.Settings.DefaultProfile) ? "No EQ" : Core.Settings.DefaultProfile,
+                Active = Core.ActiveRule == null && Core.Monitor.Connected,
+                Margin = new Padding(0, 0, 0, 8),
+                AccessibleName = "When no rule matches: " + Core.Settings.DefaultProfile,
+            };
+            other.Click += (s, e) => ShowEqMenu(null, other);
+            ruleList.Controls.Add(other);
             ruleList.ResumeLayout();
             SizeRuleItems();
         }
@@ -343,11 +348,12 @@ namespace DacEqSwitcher
         /// The rule's EQ menu: every saved EQ (the current one highlighted), then editing.
         void ShowEqMenu(Rule rule, RuleItem anchor)
         {
+            string current = rule != null ? rule.Profile ?? "" : Core.Settings.DefaultProfile ?? "";
             var m = Theme.Menu();
             var bold = new Font(m.Font, FontStyle.Bold);
             Action<string, string> add = (text, profile) =>
             {
-                bool cur = (rule.Profile ?? "") == profile;
+                bool cur = current == profile;
                 var it = new ToolStripMenuItem(text) { ForeColor = cur ? Theme.Accent : profile == "" ? Theme.Muted : Theme.Text };
                 if (cur) it.Font = bold;
                 it.Click += (s, e) => SetRuleProfile(rule, profile);
@@ -356,16 +362,29 @@ namespace DacEqSwitcher
             foreach (var p in Core.Profiles.Names()) add(p, p);
             add("No EQ", "");
             m.Items.Add(new ToolStripSeparator());
-            if (!string.IsNullOrEmpty(rule.Profile))
+            if (!string.IsNullOrEmpty(current))
             {
-                var edit = new ToolStripMenuItem("Edit " + rule.Profile + "…") { ForeColor = Theme.Text };
-                string name = rule.Profile;
+                var edit = new ToolStripMenuItem("Edit " + current + "…") { ForeColor = Theme.Text };
+                string name = current;
                 edit.Click += (s, e) => Shell.EditProfile(name);
                 m.Items.Add(edit);
             }
-            var cond = new ToolStripMenuItem("Edit rule…") { ForeColor = Theme.Text };
-            cond.Click += (s, e) => { if (RulesPage.EditRule(Core, Shell, rule)) RefreshState(); };
-            m.Items.Add(cond);
+            if (rule != null)
+            {
+                var cond = new ToolStripMenuItem("Edit rule…") { ForeColor = Theme.Text };
+                cond.Click += (s, e) => { if (Rules.EditRule(Core, Shell, rule)) RefreshState(); };
+                m.Items.Add(cond);
+                int i = Core.Settings.Rules.IndexOf(rule);
+                var up = new ToolStripMenuItem("Move up") { ForeColor = Theme.Text, Enabled = i > 0 };
+                up.Click += (s, e) => { Rules.Move(Core, rule, -1); RefreshState(); };
+                var down = new ToolStripMenuItem("Move down") { ForeColor = Theme.Text, Enabled = i < Core.Settings.Rules.Count - 1 };
+                down.Click += (s, e) => { Rules.Move(Core, rule, 1); RefreshState(); };
+                var del = new ToolStripMenuItem("Delete rule") { ForeColor = Theme.Bad };
+                del.Click += (s, e) => { Rules.Delete(Core, rule); RefreshState(); };
+                m.Items.Add(up);
+                m.Items.Add(down);
+                m.Items.Add(del);
+            }
             m.Closed += (s, e) => BeginInvoke((Action)(() => { m.Dispose(); bold.Dispose(); }));
             m.MinimumSize = new Size(anchor.Width, 0);
             m.Show(anchor, anchor.MenuPoint);
@@ -373,8 +392,12 @@ namespace DacEqSwitcher
 
         void SetRuleProfile(Rule rule, string profile)
         {
-            if ((rule.Profile ?? "") == profile || !Core.Settings.Rules.Contains(rule)) return;
-            rule.Profile = profile;
+            if (rule == null) Core.Settings.DefaultProfile = profile;   // when no rule matches
+            else
+            {
+                if ((rule.Profile ?? "") == profile || !Core.Settings.Rules.Contains(rule)) return;
+                rule.Profile = profile;
+            }
             Core.SaveSettings();
             Core.Changed();
             RefreshState();

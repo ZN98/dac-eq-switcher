@@ -256,7 +256,6 @@ namespace DacEqSwitcher
             remove = new Btn("✕", Btn.Kinds.Ghost) { Size = new Size((int)(24 * s), (int)(22 * s)), Radius = 6, Font = Theme.Small, TextColor = Theme.Muted };
             remove.AccessibleName = "Remove filter " + (index + 1);
             remove.Click += (o, e) => { var h = RemoveRequested; if (h != null) h(); };
-            tip.SetToolTip(remove, "Remove this filter");
 
             type = new Dropdown { Height = (int)(32 * s), Radius = 8, Font = Theme.Small, Wrap = true };
             type.SetItems(TypeItems);
@@ -269,11 +268,9 @@ namespace DacEqSwitcher
                 Refresh_();
                 Fire();
             };
-            tip.SetToolTip(type, "Shelves: the frequency is the middle of the slope, or with (corner), where it starts to rise.\nSwitching between the two keeps the sound the same.");
 
             slider = new VSlider();
             slider.Changing += () => { F.UseQ(); F.SetGain(slider.Value); gain.Value = F.Gain; q.Value = F.Q; Fire(); };
-            tip.SetToolTip(slider, "Gain: drag, scroll (Shift: finer), arrow keys; double-click for 0 dB");
 
             gain = Box("dB", 2, -60, 60, (v, d, fine) => v + d * (fine ? 0.1 : 0.5));
             gain.OneDecimal = true;
@@ -282,9 +279,6 @@ namespace DacEqSwitcher
             fc.Committed += v => { F.UseQ(); F.SetFc(v); fc.Value = F.Fc; q.Value = F.Q; Fire(); };
             q = Box("Q", 4, 0.01, 100, (v, d, fine) => Math.Round(v * Math.Pow(fine ? 1.02 : 1.1, d), 3));
             q.Committed += v => { F.UseQ(); F.SetQ(v); q.Value = F.Q; Fire(); };
-            tip.SetToolTip(q, "Q: how wide the filter is (higher = narrower). Filters imported with a bandwidth in octaves or\n" +
-                              "a shelf slope show the Q that gives exactly the same filter; they're written as Q once you change them.");
-            tip.SetToolTip(fc, "Frequency: type a value (e.g. 1.2k) or scroll");
 
             Controls.AddRange(new Control[] { num, onOff, remove, type, slider, gain, fc, q });
             Refresh_();
@@ -310,7 +304,6 @@ namespace DacEqSwitcher
             q.Suffix = "Q";
             q.Decimals = 3;
             q.Value = Math.Round(F.EquivalentQ(), 3);
-            tip.SetToolTip(onOff, F.On ? "On (click to bypass this filter)" : "Off (click to turn on)");
             onOff.Text = F.On ? "●" : "○";
             onOff.TextColor = F.On ? Theme.Accent : Theme.Muted;
             num.ForeColor = F.On ? Theme.Muted : Color.FromArgb(110, Theme.Muted);
@@ -347,8 +340,6 @@ namespace DacEqSwitcher
             var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
             Theme.Fill(g, Theme.Inset, r, 10 * s);
             Theme.Stroke(g, F.On ? Theme.CardBorder : Theme.Line, r, 10 * s, 1, !F.On);
-            if (!F.HasGain)
-                Theme.DrawText(g, "no gain", Theme.Small, Theme.Muted, new Rectangle(0, slider.Bottom - (int)(40 * s), Width, (int)(20 * s)), TextFormatFlags.HorizontalCenter);
         }
     }
 
@@ -358,6 +349,7 @@ namespace DacEqSwitcher
     {
         public event Action Changed;
         public event Action<int> BlockChanged;
+        public event Action<string> LineRemoved;   // a command card's line (Convolution …) was removed
         EqDoc doc;
         int block;
         readonly FlowLayoutPanel tabs, strip;   // strip: the columns, moved sideways inside view
@@ -365,9 +357,9 @@ namespace DacEqSwitcher
         readonly SlimScroll scroll;
         int offset;
         readonly Btn addChannel;
-        readonly Label preTitle, peakLbl, autoLbl;
+        readonly Label preTitle, peakLbl;
         readonly NumBox preBox;
-        readonly Switch swAuto;
+        readonly Btn btnAuto;
         readonly TableLayoutPanel header;
 
         /// Puts the page's own control (Swap L/R) at the right end of the top line.
@@ -377,8 +369,9 @@ namespace DacEqSwitcher
             header.Controls.Add(c, 6, 0);
         }
         readonly ToolTip tip;
-        static readonly string[] BlockNames = { "All channels", "Left", "Right" };
-        static readonly string[] TabNames = { "All", "Left", "Right" };
+        static readonly string[] Channels = { "all", "L", "R" };
+        static readonly string[] ChannelNames = { "All", "Left", "Right" };
+        static string NameOf(string channel) { int i = Array.IndexOf(Channels, channel); return i < 0 ? channel : ChannelNames[i]; }
 
         public EqEditor(ToolTip tip)
         {
@@ -391,40 +384,34 @@ namespace DacEqSwitcher
             grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-            // top line: Preamp [ -6.0 dB ]  Auto (o)  Peak -0.5 dB  ............  (page's controls, e.g. Swap L/R)
+            // top line: [A] Preamp [ -6.0 dB ]  Peak -0.5 dB  ............  (page's controls, e.g. Swap L/R)
             header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 7, RowCount = 1, AutoSize = true, Margin = new Padding(0, 0, 0, (int)(10 * s)), BackColor = Theme.Card };
             for (int i = 0; i < 5; i++) header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            btnAuto = new Btn("A", Btn.Kinds.Inset) { Size = new Size((int)(30 * s), (int)(28 * s)), Radius = 7, Font = Theme.F(9.5f, FontStyle.Bold), AccessibleName = "Automatic preamp" };
+            btnAuto.Anchor = AnchorStyles.Left;
+            btnAuto.Margin = new Padding(0, 0, (int)(8 * s), 0);
+            btnAuto.Click += (o, e) =>
+            {
+                doc.AutoPreamp = !doc.AutoPreamp;
+                RefreshPreamp();
+                Fire();
+            };
             preTitle = Ui.Text("Preamp", Theme.F(10f, FontStyle.Bold));
             preTitle.Anchor = AnchorStyles.Left;
             preTitle.Margin = new Padding(0, 0, (int)(10 * s), 0);
             preBox = new NumBox { Suffix = "dB", Decimals = 2, OneDecimal = true, Min = -60, Max = 30, Nudge = (v, d, fine) => v + d * (fine ? 0.1 : 0.5) };
             preBox.Width = (int)(96 * s);
             preBox.Anchor = AnchorStyles.Left;
-            preBox.Committed += v => SetPreamp(v, true);
-            autoLbl = Ui.Text("Auto", Theme.Body, Theme.Text);
-            autoLbl.Anchor = AnchorStyles.Left;
-            autoLbl.Margin = new Padding((int)(18 * s), 0, (int)(8 * s), 0);
-            swAuto = new Switch { AccessibleName = "Automatic preamp", Anchor = AnchorStyles.Left };
-            swAuto.Click += (o, e) =>
-            {
-                doc.AutoPreamp = swAuto.Checked;
-                RefreshPreamp();
-                Fire();
-            };
-            const string autoTip = "Automatic preamp: measures the combined response of every filter (both channels,\n" +
-                                   "up to the DAC's top frequency) and lowers the preamp just enough that nothing goes above 0 dB.";
-            tip.SetToolTip(swAuto, autoTip);
-            tip.SetToolTip(autoLbl, autoTip);
+            preBox.Committed += v => SetPreamp(v);
             peakLbl = Ui.Text("", Theme.Small, Theme.Muted);
             peakLbl.Anchor = AnchorStyles.Left;
             peakLbl.Margin = new Padding((int)(16 * s), 0, 0, 0);
-            header.Controls.Add(preTitle, 0, 0);
-            header.Controls.Add(preBox, 1, 0);
-            header.Controls.Add(autoLbl, 2, 0);
-            header.Controls.Add(swAuto, 3, 0);
-            header.Controls.Add(peakLbl, 4, 0);
+            header.Controls.Add(btnAuto, 0, 0);
+            header.Controls.Add(preTitle, 1, 0);
+            header.Controls.Add(preBox, 2, 0);
+            header.Controls.Add(peakLbl, 3, 0);
             grid.Controls.Add(header, 0, 0);
 
             // channel tabs
@@ -435,7 +422,6 @@ namespace DacEqSwitcher
             addChannel.Size = new Size((int)(34 * s), (int)(30 * s));
             addChannel.Radius = 8;
             addChannel.Click += (o, e) => AddChannelMenu();
-            tip.SetToolTip(addChannel, "Add a channel (Left or Right): an EQ for one side only, on top of All, which stays as it is.");
             tabRow.Controls.Add(tabs);
             tabRow.Controls.Add(addChannel);
             grid.Controls.Add(tabRow, 0, 1);
@@ -466,10 +452,19 @@ namespace DacEqSwitcher
         public void Load(EqDoc d, int showBlock = 0)
         {
             doc = d;
-            block = d.Blocks[showBlock].Added ? showBlock : 0;
+            block = showBlock >= 0 && showBlock < d.Blocks.Count ? showBlock : 0;
             RebuildTabs();
             RebuildStrip();
             RefreshPreamp();
+        }
+
+        /// Tab names: All, Left, Right; a second Left is "Left 2" and so on.
+        string TabName(int b)
+        {
+            string ch = doc.Blocks[b].Channel;
+            int n = 0, total = 0;
+            for (int i = 0; i < doc.Blocks.Count; i++) if (doc.Blocks[i].Channel == ch) { total++; if (i <= b) n++; }
+            return NameOf(ch) + (total > 1 ? " " + n : "");
         }
 
         void RebuildTabs()
@@ -478,25 +473,22 @@ namespace DacEqSwitcher
             tabs.SuspendLayout();
             foreach (Control c in tabs.Controls.Cast<Control>().ToList()) c.Dispose();
             tabs.Controls.Clear();
-            for (int b = 0; b < 3; b++)
+            for (int b = 0; b < doc.Blocks.Count; b++)
             {
-                if (!doc.Blocks[b].Added) continue;
                 int k = b;
-                var t = new Btn(TabNames[b], b == block ? Btn.Kinds.Inset : Btn.Kinds.Ghost)
+                var t = new Btn(TabName(b), b == block ? Btn.Kinds.Inset : Btn.Kinds.Ghost)
                 { Height = (int)(30 * s), Radius = 8, Margin = new Padding(0, 0, (int)(6 * s), 0), TextColor = b == block ? Theme.Accent : Theme.Muted };
                 t.Width = t.GetPreferredSize(Size.Empty).Width;
                 t.Click += (o, e) => ShowBlock(k);
                 if (b > 0)
                 {
                     var menu = Theme.Menu();
-                    menu.Items.Add("Remove " + TabNames[b], null, (o, e) => RemoveBlock(k));
+                    menu.Items.Add("Remove", null, (o, e) => RemoveBlock(k));
                     t.ContextMenuStrip = menu;
-                    tip.SetToolTip(t, BlockNames[b] + " only, on top of All. Right-click to remove.");
                 }
                 tabs.Controls.Add(t);
             }
             tabs.ResumeLayout();
-            addChannel.Visible = !doc.Blocks[1].Added || !doc.Blocks[2].Added;
         }
 
         void ShowBlock(int b)
@@ -513,15 +505,14 @@ namespace DacEqSwitcher
         void AddChannelMenu()
         {
             var m = Theme.Menu();
-            for (int b = 1; b < 3; b++)
+            for (int c = 0; c < Channels.Length; c++)
             {
-                if (doc.Blocks[b].Added) continue;
-                int k = b;
-                m.Items.Add(TabNames[b], null, (o, e) =>
+                string ch = Channels[c];
+                m.Items.Add(ChannelNames[c], null, (o, e) =>
                 {
-                    doc.Blocks[k].Added = true;
-                    ShowBlock(k);
-                    RebuildTabs();
+                    doc.Blocks.Add(new EqBlock { Channel = ch });
+                    block = -1;
+                    ShowBlock(doc.Blocks.Count - 1);
                 });
             }
             m.Show(addChannel, new Point(0, addChannel.Height + 2));
@@ -529,10 +520,10 @@ namespace DacEqSwitcher
 
         void RemoveBlock(int b)
         {
+            if (b <= 0 || b >= doc.Blocks.Count) return;
             var bl = doc.Blocks[b];
-            if (!bl.IsEmpty && MessageBox.Show(FindForm(), "Remove the " + BlockNames[b] + " EQ (" + bl.Filters.Count + " filters)? All channels stays as it is.",
-                                               Program.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-            doc.Blocks[b] = new EqBlock();
+            if (!bl.IsEmpty && MessageBox.Show(FindForm(), "Remove " + TabName(b) + "?", Program.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            doc.Blocks.RemoveAt(b);
             block = 0;
             RebuildTabs();
             RebuildStrip();
@@ -543,11 +534,11 @@ namespace DacEqSwitcher
         }
 
         // ------------------------------------------------------------ preamp --
-        void SetPreamp(double v, bool fromUser)
+        void SetPreamp(double v)
         {
+            if (block == 0 && doc.AutoPreamp) { preBox.Value = doc.Blocks[0].Preamp; return; }
             v = Math.Round(Math.Max(-60, Math.Min(30, v)), 2);
             var bl = doc.Blocks[block];
-            if (block == 0 && doc.AutoPreamp && fromUser) { doc.AutoPreamp = false; swAuto.Checked = false; }
             if (v == bl.Preamp) return;
             bl.Preamp = v;
             preBox.Value = v;
@@ -559,20 +550,21 @@ namespace DacEqSwitcher
         {
             if (doc == null) return;
             var bl = doc.Blocks[block];
-            preTitle.Text = block == 0 ? "Preamp" : BlockNames[block] + " level";
+            bool auto = block == 0 && doc.AutoPreamp;
+            preTitle.Text = block == 0 ? "Preamp" : TabName(block) + " preamp";
             preBox.Value = bl.Preamp;
-            swAuto.Checked = doc.AutoPreamp;
-            swAuto.Visible = autoLbl.Visible = block == 0;
-            tip.SetToolTip(preBox, block == 0 ? "Lowers (or raises) everything, to leave room for boosts. Type a value, or scroll (Shift: finer)."
-                                              : "Turns the " + BlockNames[block].ToLowerInvariant() + " channel down or up (balance).");
+            preBox.ReadOnly = auto;              // Auto sets it; typing is off until Auto is
+            btnAuto.Visible = block == 0;
+            btnAuto.Kind = auto ? Btn.Kinds.Accent : Btn.Kinds.Inset;
+            btnAuto.TextColor = auto ? (Color?)null : Theme.Muted;
+            btnAuto.Invalidate();
         }
 
-        /// The loudest frequency after the EQ, shown under the preamp.
+        /// The loudest frequency after the EQ, shown beside the preamp.
         public void SetPeak(double db)
         {
             peakLbl.Text = "Peak " + (db > 0.005 ? "+" : "") + EqFilter.Num(Math.Round(db, 1), 1) + " dB";
             peakLbl.ForeColor = db > 0.05 ? Theme.Warn : Theme.Muted;
-            tip.SetToolTip(peakLbl, db > 0.05 ? "Some frequencies go above 0 dB and may clip: lower the preamp, or switch on Auto." : "Nothing goes above 0 dB.");
         }
 
         // ------------------------------------------------------------ filters --
@@ -619,6 +611,8 @@ namespace DacEqSwitcher
                     bl.Other.Remove(line);
                     RebuildStrip();
                     Fire();
+                    var lr = LineRemoved;
+                    if (lr != null) lr(line);
                 }));
             }
             strip.ResumeLayout();
@@ -742,8 +736,6 @@ namespace DacEqSwitcher
                 x.Location = new Point(Width - (int)(28 * s), (int)(8 * s));
                 x.Anchor = AnchorStyles.Top | AnchorStyles.Right;
                 x.Click += (o, e) => remove();
-                tip.SetToolTip(x, "Remove this from the EQ");
-                tip.SetToolTip(this, line.Length > 400 ? line.Substring(0, 400) + "…" : line);
                 Controls.Add(x);
             }
             protected override void OnPaint(PaintEventArgs e)
@@ -758,7 +750,6 @@ namespace DacEqSwitcher
                 int pad = (int)(10 * s);
                 Theme.DrawText(g, title, Theme.F(9f, FontStyle.Bold), Theme.Text, new Rectangle(pad, (int)(36 * s), Width - pad * 2, (int)(20 * s)), TextFormatFlags.Left);
                 Theme.DrawText(g, detail, Theme.Small, Theme.Muted, new Rectangle(pad, (int)(58 * s), Width - pad * 2, (int)(120 * s)), TextFormatFlags.Left | TextFormatFlags.WordBreak);
-                Theme.DrawText(g, "as imported", Theme.Small, Theme.Muted, new Rectangle(pad, Height - (int)(28 * s), Width - pad * 2, (int)(20 * s)), TextFormatFlags.Left);
             }
         }
 
