@@ -302,7 +302,7 @@ namespace DacEqSwitcher
             var g = e.Graphics;
             float s = Theme.Scale;
             var c = Enabled ? Theme.Text : Color.FromArgb(110, Theme.Text);
-            if (Wrap && TextRenderer.MeasureText(t, Font).Width > Width - (int)(42 * s))
+            if (Wrap && TextRenderer.MeasureText(t, Font, Size.Empty, TextFormatFlags.NoPadding).Width > Width - (int)(36 * s))
                 Theme.DrawText(g, t, Theme.F(8f), c, new Rectangle((int)(10 * s), 0, Width - (int)(30 * s), Height), TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
             else
                 Theme.DrawText(g, t, Font, c, new Rectangle((int)(14 * s), 0, Width - (int)(34 * s), Height), TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);

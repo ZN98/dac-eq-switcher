@@ -328,12 +328,12 @@ namespace DacEqSwitcher
             onOff.Location = new Point(Width / 2 - onOff.Width / 2, y);
             remove.Location = new Point(Width - pad - remove.Width + (int)(4 * s), y);
             y += onOff.Height + gap;
-            type.SetBounds(pad, y, w, type.Height);
-            y += type.Height + gap;
-            // bottom up: Q, frequency, gain
+            // top: frequency; then the slider; bottom up: filter type, Q, gain
+            fc.SetBounds(pad, y, w, fc.Height);
+            y += fc.Height + gap;
             int b = Height - pad;
-            b -= q.Height; q.SetBounds(pad, b, w, q.Height); b -= gap;
-            b -= fc.Height; fc.SetBounds(pad, b, w, fc.Height); b -= gap;
+            b -= type.Height; type.SetBounds(pad, b, w, type.Height); b -= gap;
+            b -= q.Height; q.SetBounds(pad, b, w, q.Height); b -= (int)(3 * s);
             b -= gain.Height; gain.SetBounds(pad, b, w, gain.Height); b -= gap;
             slider.SetBounds(pad, y, w, Math.Max(40, b - y));
         }

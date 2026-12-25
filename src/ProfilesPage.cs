@@ -257,7 +257,6 @@ namespace DacEqSwitcher
             saveTimer.Start();
         }
 
-        static readonly System.Text.RegularExpressions.Regex LineRe = new System.Text.RegularExpressions.Regex(@"^Line (\d+)");
 
         void SetDirty(bool d)
         {
