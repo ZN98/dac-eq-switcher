@@ -258,7 +258,7 @@ namespace DacEqSwitcher
             remove.Click += (o, e) => { var h = RemoveRequested; if (h != null) h(); };
             tip.SetToolTip(remove, "Remove this filter");
 
-            type = new Dropdown { Height = (int)(30 * s), Radius = 8, Font = Theme.Small };
+            type = new Dropdown { Height = (int)(32 * s), Radius = 8, Font = Theme.Small, Wrap = true };
             type.SetItems(TypeItems);
             type.Committed += i =>
             {
@@ -366,69 +366,47 @@ namespace DacEqSwitcher
         int offset;
         readonly Btn addChannel;
         readonly Label preTitle, peakLbl, autoLbl;
-        readonly VSlider preSlider;
         readonly NumBox preBox;
         readonly Switch swAuto;
-        readonly InsetPanel preCol;
+        readonly TableLayoutPanel header;
 
-        /// A rounded inset box on the card (repaints fully when resized).
-        sealed class InsetPanel : Panel
+        /// Puts the page's own control (Swap L/R) at the right end of the top line.
+        public void SetHeaderRight(Control c)
         {
-            public InsetPanel()
-            {
-                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-                BackColor = Theme.Inset;
-            }
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                e.Graphics.Clear(Theme.Card);
-                Theme.Smooth(e.Graphics);
-                float s = Theme.Scale;
-                var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-                Theme.Fill(e.Graphics, Theme.Inset, r, 10 * s);
-                Theme.Stroke(e.Graphics, Theme.CardBorder, r, 10 * s);
-            }
+            c.Anchor = AnchorStyles.Right;
+            header.Controls.Add(c, 6, 0);
         }
         readonly ToolTip tip;
         static readonly string[] BlockNames = { "All channels", "Left", "Right" };
+        static readonly string[] TabNames = { "All", "Left", "Right" };
 
         public EqEditor(ToolTip tip)
         {
             this.tip = tip;
             BackColor = Theme.Card;
             float s = Theme.Scale;
-            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = new Padding(0), Padding = new Padding(0), BackColor = Theme.Card };
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, (int)(132 * s)));
+            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0), Padding = new Padding(0), BackColor = Theme.Card };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-            // channel tabs
-            var tabRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, (int)(10 * s)), BackColor = Theme.Card };
-            tabs = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0), BackColor = Theme.Card };
-            addChannel = new Btn("Left / Right", Btn.Kinds.Dashed).WithIcon(Icons.Plus);
-            addChannel.Height = (int)(30 * s);
-            addChannel.Width = addChannel.GetPreferredSize(Size.Empty).Width;
-            addChannel.Radius = 8;
-            addChannel.Click += (o, e) => AddChannelMenu();
-            tip.SetToolTip(addChannel, "Add an EQ for one side only. It adds to the All channels EQ, which stays as it is.");
-            tabRow.Controls.Add(tabs);
-            tabRow.Controls.Add(addChannel);
-            grid.Controls.Add(tabRow, 0, 0);
-            grid.SetColumnSpan(tabRow, 2);
-
-            // preamp column
-            preCol = new InsetPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, (int)(10 * s), 0) };
-            preTitle = Ui.Text("Preamp", Theme.F(9.5f, FontStyle.Bold));
-            preTitle.BackColor = Theme.Inset;
-            preSlider = new VSlider { Range = 24 };
-            preSlider.Changing += () => { SetPreamp(preSlider.Value, true); };
-            tip.SetToolTip(preSlider, "Lowers (or raises) everything, to leave room for boosts. Drag, scroll, double-click for 0 dB.");
+            // top line: Preamp [ -6.0 dB ]  Auto (o)  Peak -0.5 dB  ............  (page's controls, e.g. Swap L/R)
+            header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 7, RowCount = 1, AutoSize = true, Margin = new Padding(0, 0, 0, (int)(10 * s)), BackColor = Theme.Card };
+            for (int i = 0; i < 5; i++) header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            preTitle = Ui.Text("Preamp", Theme.F(10f, FontStyle.Bold));
+            preTitle.Anchor = AnchorStyles.Left;
+            preTitle.Margin = new Padding(0, 0, (int)(10 * s), 0);
             preBox = new NumBox { Suffix = "dB", Decimals = 2, OneDecimal = true, Min = -60, Max = 30, Nudge = (v, d, fine) => v + d * (fine ? 0.1 : 0.5) };
+            preBox.Width = (int)(96 * s);
+            preBox.Anchor = AnchorStyles.Left;
             preBox.Committed += v => SetPreamp(v, true);
-            autoLbl = Ui.Text("Auto", Theme.Small, Theme.Text);
-            autoLbl.BackColor = Theme.Inset;
-            swAuto = new Switch { AccessibleName = "Automatic preamp" };
+            autoLbl = Ui.Text("Auto", Theme.Body, Theme.Text);
+            autoLbl.Anchor = AnchorStyles.Left;
+            autoLbl.Margin = new Padding((int)(18 * s), 0, (int)(8 * s), 0);
+            swAuto = new Switch { AccessibleName = "Automatic preamp", Anchor = AnchorStyles.Left };
             swAuto.Click += (o, e) =>
             {
                 doc.AutoPreamp = swAuto.Checked;
@@ -440,12 +418,27 @@ namespace DacEqSwitcher
             tip.SetToolTip(swAuto, autoTip);
             tip.SetToolTip(autoLbl, autoTip);
             peakLbl = Ui.Text("", Theme.Small, Theme.Muted);
-            peakLbl.AutoSize = false;
-            peakLbl.TextAlign = ContentAlignment.MiddleCenter;
-            peakLbl.BackColor = Theme.Inset;
-            preCol.Controls.AddRange(new Control[] { preTitle, preSlider, preBox, autoLbl, swAuto, peakLbl });
-            preCol.Layout += (o, e) => LayoutPreamp();
-            grid.Controls.Add(preCol, 0, 1);
+            peakLbl.Anchor = AnchorStyles.Left;
+            peakLbl.Margin = new Padding((int)(16 * s), 0, 0, 0);
+            header.Controls.Add(preTitle, 0, 0);
+            header.Controls.Add(preBox, 1, 0);
+            header.Controls.Add(autoLbl, 2, 0);
+            header.Controls.Add(swAuto, 3, 0);
+            header.Controls.Add(peakLbl, 4, 0);
+            grid.Controls.Add(header, 0, 0);
+
+            // channel tabs
+            var tabRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, (int)(10 * s)), BackColor = Theme.Card };
+            tabs = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0), BackColor = Theme.Card };
+            addChannel = new Btn("", Btn.Kinds.Dashed).WithIcon(Icons.Plus, true);
+            addChannel.AccessibleName = "Add a channel";
+            addChannel.Size = new Size((int)(34 * s), (int)(30 * s));
+            addChannel.Radius = 8;
+            addChannel.Click += (o, e) => AddChannelMenu();
+            tip.SetToolTip(addChannel, "Add a channel (Left or Right): an EQ for one side only, on top of All, which stays as it is.");
+            tabRow.Controls.Add(tabs);
+            tabRow.Controls.Add(addChannel);
+            grid.Controls.Add(tabRow, 0, 1);
 
             // filters
             // the columns scroll sideways with the app's own slim scroll bar (and Shift + wheel)
@@ -461,7 +454,7 @@ namespace DacEqSwitcher
             scroll.Scrolled += v => ScrollTo(v);
             stripArea.Controls.Add(view, 0, 0);
             stripArea.Controls.Add(scroll, 0, 1);
-            grid.Controls.Add(stripArea, 1, 1);
+            grid.Controls.Add(stripArea, 0, 2);
             Controls.Add(grid);
         }
 
@@ -489,17 +482,16 @@ namespace DacEqSwitcher
             {
                 if (!doc.Blocks[b].Added) continue;
                 int k = b;
-                int n = doc.Blocks[b].Filters.Count;
-                var t = new Btn(BlockNames[b] + (n > 0 ? "  " + n : ""), b == block ? Btn.Kinds.Inset : Btn.Kinds.Ghost)
+                var t = new Btn(TabNames[b], b == block ? Btn.Kinds.Inset : Btn.Kinds.Ghost)
                 { Height = (int)(30 * s), Radius = 8, Margin = new Padding(0, 0, (int)(6 * s), 0), TextColor = b == block ? Theme.Accent : Theme.Muted };
                 t.Width = t.GetPreferredSize(Size.Empty).Width;
                 t.Click += (o, e) => ShowBlock(k);
                 if (b > 0)
                 {
                     var menu = Theme.Menu();
-                    menu.Items.Add("Remove the " + BlockNames[b] + " EQ", null, (o, e) => RemoveBlock(k));
+                    menu.Items.Add("Remove " + TabNames[b], null, (o, e) => RemoveBlock(k));
                     t.ContextMenuStrip = menu;
-                    tip.SetToolTip(t, BlockNames[b] + " only, on top of All channels. Right-click to remove.");
+                    tip.SetToolTip(t, BlockNames[b] + " only, on top of All. Right-click to remove.");
                 }
                 tabs.Controls.Add(t);
             }
@@ -525,7 +517,7 @@ namespace DacEqSwitcher
             {
                 if (doc.Blocks[b].Added) continue;
                 int k = b;
-                m.Items.Add("Add a " + BlockNames[b] + " EQ", null, (o, e) =>
+                m.Items.Add(TabNames[b], null, (o, e) =>
                 {
                     doc.Blocks[k].Added = true;
                     ShowBlock(k);
@@ -559,7 +551,6 @@ namespace DacEqSwitcher
             if (v == bl.Preamp) return;
             bl.Preamp = v;
             preBox.Value = v;
-            if (!preSlider.Dragging) preSlider.Value = v;
             Fire();
         }
 
@@ -569,14 +560,11 @@ namespace DacEqSwitcher
             if (doc == null) return;
             var bl = doc.Blocks[block];
             preTitle.Text = block == 0 ? "Preamp" : BlockNames[block] + " level";
-            preSlider.Range = Math.Max(24, Math.Ceiling(Math.Abs(bl.Preamp) / 6) * 6);
-            if (!preSlider.Dragging) preSlider.Value = bl.Preamp;
             preBox.Value = bl.Preamp;
             swAuto.Checked = doc.AutoPreamp;
             swAuto.Visible = autoLbl.Visible = block == 0;
-            tip.SetToolTip(preSlider, block == 0 ? "Lowers (or raises) everything, to leave room for boosts. Drag, scroll, double-click for 0 dB."
-                                                 : "Turns the " + BlockNames[block].ToLowerInvariant() + " channel down or up (balance).");
-            LayoutPreamp();
+            tip.SetToolTip(preBox, block == 0 ? "Lowers (or raises) everything, to leave room for boosts. Type a value, or scroll (Shift: finer)."
+                                              : "Turns the " + BlockNames[block].ToLowerInvariant() + " channel down or up (balance).");
         }
 
         /// The loudest frequency after the EQ, shown under the preamp.
@@ -585,26 +573,6 @@ namespace DacEqSwitcher
             peakLbl.Text = "Peak " + (db > 0.005 ? "+" : "") + EqFilter.Num(Math.Round(db, 1), 1) + " dB";
             peakLbl.ForeColor = db > 0.05 ? Theme.Warn : Theme.Muted;
             tip.SetToolTip(peakLbl, db > 0.05 ? "Some frequencies go above 0 dB and may clip: lower the preamp, or switch on Auto." : "Nothing goes above 0 dB.");
-        }
-
-        void LayoutPreamp()
-        {
-            float s = Theme.Scale;
-            int pad = (int)(10 * s), w = preCol.Width - pad * 2, y = (int)(10 * s);
-            preTitle.Location = new Point(pad, y);
-            y += preTitle.Height + (int)(6 * s);
-            int b = preCol.Height - pad;
-            peakLbl.SetBounds(pad - (int)(4 * s), b - (int)(18 * s), w + (int)(8 * s), (int)(18 * s));
-            b -= (int)(22 * s);
-            if (swAuto.Visible)
-            {
-                swAuto.Location = new Point(preCol.Width - pad - swAuto.Width, b - swAuto.Height);
-                autoLbl.Location = new Point(pad, b - swAuto.Height + (swAuto.Height - autoLbl.Height) / 2);
-                b -= swAuto.Height + (int)(8 * s);
-            }
-            preBox.SetBounds(pad, b - preBox.Height, w, preBox.Height);
-            b -= preBox.Height + (int)(6 * s);
-            preSlider.SetBounds(pad, y, w, Math.Max(40, b - y));
         }
 
         // ------------------------------------------------------------ filters --

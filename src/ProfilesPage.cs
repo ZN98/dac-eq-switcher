@@ -14,6 +14,8 @@ namespace DacEqSwitcher
         readonly EqEditor eqEd;
         readonly Label locked;            // shown instead of the sliders for an EQ they can't show
         readonly Switch swSwap;
+        readonly FlowLayoutPanel swapBox;
+        readonly TableLayoutPanel topRow;
         EqDoc doc;                         // the EQ as sliders (null: text only)
         string savedText;
         readonly Timer saveTimer = new Timer { Interval = 600 };
@@ -85,8 +87,11 @@ namespace DacEqSwitcher
             swapLbl.Anchor = AnchorStyles.Right;
             swapLbl.Margin = new Padding(16, 0, 10, 0);
             tip.SetToolTip(swapLbl, tip.GetToolTip(swSwap));
-            topRow.Controls.Add(swapLbl, 2, 0);
-            topRow.Controls.Add(swSwap, 3, 0);
+            // Swap L/R sits on the editor's top line (beside the preamp); for an EQ shown as a note, on its own line
+            swapBox = Ui.Row(swapLbl, swSwap);
+            swapLbl.Anchor = AnchorStyles.None;
+            swSwap.Anchor = AnchorStyles.None;
+            this.topRow = topRow;
             edGrid.Controls.Add(topRow, 0, 0);
 
             var body = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Card };
@@ -218,7 +223,7 @@ namespace DacEqSwitcher
             editing = name;
             bool has = name != null;
             empty.Visible = !has;
-            swSwap.Visible = has;
+            swapBox.Visible = has;
             btnRename.Enabled = btnDelete.Enabled = btnFiles.Enabled = btnExport.Enabled = has;
             swSwap.Checked = has && Core.SwapFor(name);
             savedText = text ?? "";
@@ -229,6 +234,9 @@ namespace DacEqSwitcher
             loading = false;
             eqEd.Visible = doc != null;
             locked.Visible = has && doc == null;
+            // Swap L/R: on the editor's top line, or on its own line above the note
+            if (doc != null) { if (swapBox.Parent != null) swapBox.Parent.Controls.Remove(swapBox); eqEd.SetHeaderRight(swapBox); topRow.Visible = false; }
+            else { if (swapBox.Parent != null) swapBox.Parent.Controls.Remove(swapBox); topRow.Controls.Add(swapBox, 3, 0); topRow.Visible = has; }
             if (has && doc == null)
                 locked.Text = "This EQ " + Reword(why) + ", so it can't be edited with sliders. It plays exactly as it was imported.\n\n" +
                               "To change it, edit the original file and import it again (or Export it, edit that and import it).";

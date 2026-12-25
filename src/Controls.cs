@@ -258,6 +258,7 @@ namespace DacEqSwitcher
         int selected = -1;
         public event Action<int> Committed;
         public string Placeholder = "—";
+        public bool Wrap;   // a long choice goes on two smaller lines instead of being cut off
 
         public Dropdown() : base("", Kinds.Normal)
         {
@@ -301,7 +302,10 @@ namespace DacEqSwitcher
             var g = e.Graphics;
             float s = Theme.Scale;
             var c = Enabled ? Theme.Text : Color.FromArgb(110, Theme.Text);
-            Theme.DrawText(g, t, Font, c, new Rectangle((int)(14 * s), 0, Width - (int)(34 * s), Height), TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            if (Wrap && TextRenderer.MeasureText(t, Font).Width > Width - (int)(42 * s))
+                Theme.DrawText(g, t, Theme.F(8f), c, new Rectangle((int)(10 * s), 0, Width - (int)(30 * s), Height), TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+            else
+                Theme.DrawText(g, t, Font, c, new Rectangle((int)(14 * s), 0, Width - (int)(34 * s), Height), TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             int sz = (int)(12 * s);
             Icons.Paint(g, new Rectangle(Width - (int)(14 * s) - sz, (Height - sz) / 2, sz, sz), Theme.Muted, Icons.Chevron, 1.6f);
         }

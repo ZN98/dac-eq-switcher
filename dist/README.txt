@@ -48,11 +48,11 @@ DAC CONTROLS
 THE EQ EDITOR
   Each EQ is edited with sliders, like Peace. Changes are saved, and heard if that EQ is
   playing, as you make them.
-    - Preamp: drag, scroll or type. "Auto" sets it for you: it measures the combined
+    - Preamp (top left): type a value, or scroll over it. "Auto" sets it for you: it measures the combined
       response of every filter on both channels (overlapping boosts add up exactly as
       they really do, not by adding gains), up to the top frequency your DAC's sample
       rate allows, and lowers the preamp just enough that nothing goes above 0 dB.
-      "Peak" under it shows the loudest frequency after the EQ.
+      "Peak" beside it shows the loudest frequency after the EQ.
     - One column per filter: type, a gain slider, and boxes to type the gain, frequency
       and Q. In a box: Enter applies, Esc undoes, the wheel nudges (Shift: finer), and
       "1.2k" means 1200. On the slider: double-click for 0 dB. The dot switches a filter
@@ -73,8 +73,9 @@ THE EQ EDITOR
       as imported but can't be shown as sliders: edit the file and import it again.
 
 LEFT, RIGHT AND SWAP L/R
-  Every EQ has an "All channels" tab. "+ Left / Right" adds a tab for one side only: it
-  starts empty and adds to the All channels EQ, which stays as it is. Right-click a tab
+  Every EQ has an "All" tab. "+" adds a Left or Right tab for one side only: it starts
+  empty and adds to the All EQ, which stays as it is. On a Left or Right tab the preamp
+  box sets that side's level. Right-click a tab
   to remove it. Left and Right always mean your left and right speaker or earpiece.
     - Swap L/R (top right of the editor) swaps the music's left and right channels
       before the EQ, e.g. for IEMs worn the other way round. Each side keeps its own EQ.
