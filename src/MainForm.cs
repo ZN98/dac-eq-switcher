@@ -50,8 +50,8 @@ namespace DacEqSwitcher
             Font = Theme.Body;
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(1100, 720);
-            MinimumSize = new Size(940, 660);
+            ClientSize = new Size(1280, 860);
+            MinimumSize = new Size(1080, 760);
             KeyPreview = true;
             DoubleBuffered = true;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }

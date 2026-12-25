@@ -7,25 +7,19 @@ using System.Windows.Forms;
 
 namespace DacEqSwitcher
 {
-    /// EQ profiles: list on the left, editor and response graph on the right.
+    /// EQ profiles: list on the left, the sliders on the right (the response graph is on Home).
     sealed class ProfilesPage : Page
     {
         readonly ListBox list;
-        readonly TextBox[] editors = new TextBox[3];   // both channels, left, right
-        readonly Segmented tabs;
-        readonly TableLayoutPanel tabRow;
+        readonly EqEditor eqEd;
+        readonly Label locked;            // shown instead of the sliders for an EQ they can't show
         readonly Switch swSwap;
-        readonly Label splitNote;
-        int block;
-        TextBox editor { get { return editors[block]; } }
-        List<KeyValuePair<int, int>> lineMap = new List<KeyValuePair<int, int>>();
-        readonly ResponseGraph graph;
+        EqDoc doc;                         // the EQ as sliders (null: text only)
+        string savedText;
+        readonly Timer saveTimer = new Timer { Interval = 600 };
         readonly Label info, empty;
-        readonly Btn btnSave, btnRename, btnDelete, btnFiles;
-        readonly Dropdown ddRate;
+        readonly Btn btnSave, btnRename, btnDelete, btnFiles, btnExport;
         readonly ToolTip tip = new ToolTip { AutoPopDelay = 30000 };
-        static readonly int[] Rates = { 0, 44100, 48000, 88200, 96000, 176400, 192000 };
-        int rateIndex;
         readonly Timer analyseTimer = new Timer { Interval = 300 };
         string editing;
         bool dirty, loading;
@@ -64,33 +58,21 @@ namespace DacEqSwitcher
             grid.Controls.Add(listCard, 0, 1);
 
             // editor
-            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = new Padding(0) };
-            right.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-            right.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
+            right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             right.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
-            var edCard = new Card { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 12), Padding = new Padding(14, 10, 6, 12) };
-            Font mono = new Font(FontFamily.GenericMonospace, 10f);
-            try { var c = new Font("Consolas", 10f); if (c.Name == "Consolas") mono = c; } catch { }
-            for (int i = 0; i < 3; i++)
-            {
-                var ed = new TextBox
-                {
-                    Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Both, WordWrap = false, AcceptsTab = true,
-                    BorderStyle = BorderStyle.None, BackColor = Theme.Card, ForeColor = Theme.Text, HideSelection = false,
-                    Font = mono, Visible = i == 0,
-                };
-                ed.HandleCreated += (s, e) => Theme.DarkScrollBars(ed);
-                ed.TextChanged += (s, e) => { if (loading) return; SetDirty(true); UpdateTabs(); analyseTimer.Stop(); analyseTimer.Start(); };
-                editors[i] = ed;
-            }
-            // one block per channel: what's in Left always plays through the left speaker / earpiece
-            tabs = new Segmented(ChannelBlocks.Names) { Dock = DockStyle.Top, Height = 34 };
-            tabs.Committed += i => ShowBlock(i);
-            tip.SetToolTip(tabs, "Both channels: applied to left and right. Left / Right: only that side.\n" +
-                                 "These follow the physical speakers or earpieces, also when Swap L/R is on.");
+            var edCard = new Card { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 12), Padding = new Padding(14, 12, 14, 12) };
+            var edGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0), BackColor = Theme.Card };
+            edGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            edGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            var topRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, AutoSize = true, Margin = new Padding(0, 0, 0, 4), BackColor = Theme.Card };
+            topRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            topRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            topRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             // Swap L/R belongs to the EQ: on for an IEM-style fit (left earpiece in the right ear) and the like
-            swSwap = new Switch { AccessibleName = "Swap left and right for this EQ", Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, 0, 0) };
+            swSwap = new Switch { AccessibleName = "Swap left and right for this EQ", Anchor = AnchorStyles.Right, Margin = new Padding(0) };
             swSwap.Click += (s, e) =>
             {
                 if (editing == null) return;
@@ -103,44 +85,37 @@ namespace DacEqSwitcher
             swapLbl.Anchor = AnchorStyles.Right;
             swapLbl.Margin = new Padding(16, 0, 10, 0);
             tip.SetToolTip(swapLbl, tip.GetToolTip(swSwap));
-            tabRow = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 3, RowCount = 1, Height = 34, Margin = new Padding(0), BackColor = Theme.Card };
-            tabRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            tabRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            tabRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            tabs.Dock = DockStyle.Fill;
-            tabs.Margin = new Padding(0);
-            tabRow.Controls.Add(tabs, 0, 0);
-            tabRow.Controls.Add(swapLbl, 1, 0);
-            tabRow.Controls.Add(swSwap, 2, 0);
-            splitNote = Ui.Text("", Theme.Small, Theme.Muted);
-            splitNote.Dock = DockStyle.Top;
-            splitNote.Padding = new Padding(0, 6, 0, 4);
-            splitNote.Visible = false;
-            var gap = new Panel { Dock = DockStyle.Top, Height = 8, BackColor = Theme.Card };
+            topRow.Controls.Add(swapLbl, 2, 0);
+            topRow.Controls.Add(swSwap, 3, 0);
+            edGrid.Controls.Add(topRow, 0, 0);
+
+            var body = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Card };
+            locked = Ui.Text("", Theme.Body, Theme.Muted);
+            locked.Dock = DockStyle.Fill;
+            locked.AutoSize = false;
+            locked.Visible = false;
+            eqEd = new EqEditor(tip) { Dock = DockStyle.Fill };
+            eqEd.Changed += () => { if (loading) return; ScheduleSave(); analyseTimer.Interval = 80; analyseTimer.Stop(); analyseTimer.Start(); };
+            eqEd.BlockChanged += b => Analyse();
             empty = Ui.Text("No EQ profiles yet. Click New, or Import a Peace (.peace), Equalizer APO, AutoEQ or REW (.txt) file, or an impulse response (.wav, .flac …) for convolution.", Theme.Body, Theme.Muted);
             empty.Dock = DockStyle.Fill;
             empty.AutoSize = false;
-            for (int i = 2; i >= 0; i--) edCard.Controls.Add(editors[i]);
-            edCard.Controls.Add(gap);
-            edCard.Controls.Add(splitNote);
-            edCard.Controls.Add(tabRow);
-            edCard.Controls.Add(empty);
+            body.Controls.Add(eqEd);
+            body.Controls.Add(locked);
+            body.Controls.Add(empty);
+            edGrid.Controls.Add(body, 0, 1);
+            edCard.Controls.Add(edGrid);
             right.Controls.Add(edCard, 0, 0);
+            saveTimer.Tick += (s, e) => { saveTimer.Stop(); Save(); };
+            Disposed += (s, e) => saveTimer.Dispose();
 
-            var graphCard = new Card { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(10) };
-            graph = new ResponseGraph { Dock = DockStyle.Fill };
-            graphCard.Controls.Add(graph);
-            right.Controls.Add(graphCard, 0, 1);
 
-            var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, Margin = new Padding(0) };
+            var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 7, RowCount = 1, Margin = new Padding(0) };
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            for (int i = 0; i < 4; i++) bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            ddRate = new Dropdown { Width = 168, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 12, 0) };
-            ddRate.Committed += i => { rateIndex = i; Analyse(); };
-            tip.SetToolTip(ddRate, "The sample rate the graph and clipping check use. Equalizer APO works at the rate Windows runs your DAC at.");
+            for (int i = 0; i < 5; i++) bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             info = Ui.Text("", Theme.Small, Theme.Muted);
-            info.AutoSize = false;          // one line under the graph; the full text is in the tooltip
+            info.AutoSize = false;          // one line under the sliders; the full text is in the tooltip
             info.Dock = DockStyle.Fill;
             info.Height = TextRenderer.MeasureText("Ag", Theme.Small).Height + 4;
             info.Margin = new Padding(4, 0, 0, 8);
@@ -149,20 +124,24 @@ namespace DacEqSwitcher
             btnFiles = new Btn("Files");
             btnRename = new Btn("Rename");
             btnDelete = new Btn("Delete");
-            btnSave = new Btn("Save", Btn.Kinds.Accent);
-            foreach (var b in new[] { btnFiles, btnRename, btnDelete, btnSave }) { b.Width = Math.Max(90, b.GetPreferredSize(Size.Empty).Width); b.Margin = new Padding(8, 0, 0, 0); b.Anchor = AnchorStyles.Right; }
+            btnSave = new Btn("Saved", Btn.Kinds.Accent);
+            btnExport = new Btn("Export…");
+            btnExport.Click += (s, e) => Export();
+            tip.SetToolTip(btnExport, "Save this EQ as an Equalizer APO file (.txt) to use or share elsewhere");
+            tip.SetToolTip(btnSave, "Changes are saved (and applied, if this EQ is playing) as you make them");
+            foreach (var b in new[] { btnExport, btnFiles, btnRename, btnDelete, btnSave }) { b.Width = Math.Max(90, b.GetPreferredSize(Size.Empty).Width); b.Margin = new Padding(8, 0, 0, 0); b.Anchor = AnchorStyles.Right; }
             btnFiles.Click += (s, e) => FilesMenu();
             tip.SetToolTip(btnFiles, "Impulse responses (Convolution) and other files (Include) this EQ uses");
             btnRename.Click += (s, e) => Rename();
             btnDelete.Click += (s, e) => Delete();
             btnSave.Click += (s, e) => Save();
-            bottom.Controls.Add(ddRate, 0, 0);
-            right.Controls.Add(info, 0, 2);
-            bottom.Controls.Add(btnFiles, 2, 0);
-            bottom.Controls.Add(btnRename, 3, 0);
-            bottom.Controls.Add(btnDelete, 4, 0);
-            bottom.Controls.Add(btnSave, 5, 0);
-            right.Controls.Add(bottom, 0, 3);
+            right.Controls.Add(info, 0, 1);
+            bottom.Controls.Add(btnExport, 2, 0);
+            bottom.Controls.Add(btnFiles, 3, 0);
+            bottom.Controls.Add(btnRename, 4, 0);
+            bottom.Controls.Add(btnDelete, 5, 0);
+            bottom.Controls.Add(btnSave, 6, 0);
+            right.Controls.Add(bottom, 0, 2);
             grid.Controls.Add(right, 1, 1);
             Controls.Add(grid);
 
@@ -200,16 +179,8 @@ namespace DacEqSwitcher
             Reload(editing);
         }
 
-        double Rate { get { return rateIndex <= 0 ? EqText.DeviceSampleRate : Rates[rateIndex]; } }
-
-        void FillRates()
-        {
-            string dev = (EqText.DeviceSampleRate / 1000).ToString("0.###") + " kHz";
-            var items = new List<string> { dev + (Core.SampleRateKnown ? " · your DAC" : " · assumed") };
-            items.AddRange(Rates.Skip(1).Select(r => (r / 1000.0).ToString("0.###") + " kHz"));
-            ddRate.SetItems(items);
-            ddRate.SelectedIndex = rateIndex;
-        }
+        /// Equalizer APO works at the rate Windows runs the DAC at.
+        static double Rate { get { return EqText.DeviceSampleRate; } }
 
         public void Select(string name)
         {
@@ -247,44 +218,36 @@ namespace DacEqSwitcher
             editing = name;
             bool has = name != null;
             empty.Visible = !has;
-            tabRow.Visible = has;
+            swSwap.Visible = has;
+            btnRename.Enabled = btnDelete.Enabled = btnFiles.Enabled = btnExport.Enabled = has;
             swSwap.Checked = has && Core.SwapFor(name);
-            btnRename.Enabled = btnDelete.Enabled = btnFiles.Enabled = has;
-            ddRate.Visible = has;
-            var split = ChannelBlocks.Separate(text ?? "");
+            savedText = text ?? "";
+            string why = null;
+            doc = has ? EqDoc.Parse(savedText, out why) : null;
             loading = true;
-            for (int i = 0; i < 3; i++) editors[i].Text = split.Blocks[i];
+            if (doc != null) eqEd.Load(doc);
             loading = false;
-            splitNote.Text = split.Separated ? "" : "This EQ is kept as one block because " + split.Reason + ". Left and Right are added after it.";
-            splitNote.Visible = has && !split.Separated;
-            block = -1;
-            ShowBlock(0);
-            for (int i = 0; i < 3; i++) editors[i].Visible = has && i == block;
+            eqEd.Visible = doc != null;
+            locked.Visible = has && doc == null;
+            if (has && doc == null)
+                locked.Text = "This EQ " + Reword(why) + ", so it can't be edited with sliders. It plays exactly as it was imported.\n\n" +
+                              "To change it, edit the original file and import it again (or Export it, edit that and import it).";
             SetDirty(false);
             Analyse();
         }
 
-        void ShowBlock(int i)
-        {
-            if (i == block) return;
-            block = i;
-            for (int k = 0; k < 3; k++) editors[k].Visible = editing != null && k == i;
-            tabs.SelectedIndex = i;
-            UpdateTabs();
-        }
+        static string Reword(string why) { return why == null ? "can't be shown as sliders" : why.Replace("it uses", "uses").Replace("it selects", "selects"); }
 
-        void UpdateTabs()
-        {
-            tabs.SetItems(Enumerable.Range(0, 3).Select(i =>
-            {
-                int n = EqText.SplitLines(editors[i].Text).Count(l => l.Trim().Length > 0 && !l.TrimStart().StartsWith("#"));
-                return ChannelBlocks.Names[i] + (n > 0 ? "  ·  " + n : "");
-            }));
-            tabs.SelectedIndex = block;
-        }
+        /// The EQ's Equalizer APO text as it is now.
+        string CurrentText() { return doc == null ? savedText : doc.ToText(); }
 
-        /// The Equalizer APO text the three blocks make.
-        string Composed() { return ChannelBlocks.Compose(editors.Select(e => e.Text).ToArray(), out lineMap); }
+        void ScheduleSave()
+        {
+            if (editing == null) return;
+            SetDirty(true);
+            saveTimer.Stop();
+            saveTimer.Start();
+        }
 
         static readonly System.Text.RegularExpressions.Regex LineRe = new System.Text.RegularExpressions.Regex(@"^Line (\d+)");
 
@@ -297,32 +260,43 @@ namespace DacEqSwitcher
 
         void Analyse()
         {
-            if (editing == null) { graph.Data = null; info.Text = ""; return; }
-            FillRates();
+            if (editing == null) { info.Text = ""; return; }
+            string baseDir = Core.BaseDirFor(editing);
+            if (doc != null && doc.AutoPreamp)
+            {
+                // automatic preamp at the rate the DAC really runs at
+                double pre;
+                try { pre = EqDoc.AutoPreampFor(doc.TextWithoutPreamp(), baseDir, EqText.DeviceSampleRate); }
+                catch { pre = doc.Blocks[0].Preamp; }
+                if (pre != doc.Blocks[0].Preamp) { doc.Blocks[0].Preamp = pre; eqEd.RefreshPreamp(); ScheduleSave(); }
+            }
             EqText.Response r;
-            string text = Composed();
-            try { r = EqText.Analyse(text, 1000, 20, 20000, Core.BaseDirFor(editing), Rate); }
-            catch (Exception ex) { graph.Data = null; info.Text = "Couldn't draw this EQ: " + ex.Message; info.ForeColor = Theme.Warn; return; }
-            graph.Data = r;
+            string text = CurrentText();
+            try { r = EqText.Analyse(text, 1000, 20, 20000, baseDir, Rate); }
+            catch (Exception ex) { info.Text = "Couldn't check this EQ: " + ex.Message; info.ForeColor = Theme.Warn; return; }
+            double peak = r.PeakDb;
+            if (doc != null)
+            {
+                try { peak = EqDoc.PeakDb(text, baseDir, Rate); } catch { }
+                eqEd.SetPeak(peak);
+            }
             var parts = new List<string>();
             var details = new List<string>();
             Color c = Theme.Muted;
-            if (r.PeakDb > 0.05) { parts.Add("May clip: lower the Preamp by " + Math.Ceiling(r.PeakDb * 10) / 10 + " dB"); c = Theme.Warn; }
+            if (peak > 0.05) { parts.Add("May clip: lower the Preamp by " + Math.Ceiling(peak * 10) / 10 + " dB" + (doc == null ? "" : " (or switch on Auto)")); c = Theme.Warn; }
             var bad = EqText.UnknownLines(text);
             if (bad.Count > 0)
             {
-                parts.Add(string.Join("; ", bad.Take(3).Select(n => ChannelBlocks.Where(lineMap, n))) + (bad.Count > 3 ? "…" : "") + (bad.Count == 1 ? " isn't" : " aren't") + " understood by Equalizer APO");
+                parts.Add(string.Join(", ", bad.Take(3).Select(n => "Line " + n)) + (bad.Count > 3 ? "…" : "") + (bad.Count == 1 ? " isn't" : " aren't") + " understood by Equalizer APO");
                 details.Add("Equalizer APO ignores lines it doesn't recognise. Command names are case-sensitive (Preamp, Filter, GraphicEQ, Convolution …).");
                 c = Theme.Warn;
             }
-            r.Notes = r.Notes.Select(n => LineRe.Replace(n, m => ChannelBlocks.Where(lineMap, int.Parse(m.Groups[1].Value)))).ToList();
             if (r.Notes.Count > 0)
             {
                 parts.Add(r.Notes.Count == 1 ? r.Notes[0] : r.Notes.Count + " notes (hover)");
                 details.AddRange(r.Notes);
                 if (r.Notes.Any(n => n.Contains("skips it") || n.Contains("wasn't found") || n.Contains("ignores"))) c = Theme.Warn;
             }
-            if (!r.Identical) parts.Add("Purple = left, blue = right");
             if (Core.SwapFor(editing)) parts.Add("Swap L/R is on: the music is swapped before this EQ, so Left still means your left side");
             var files = Core.Profiles.Files(editing);
             if (files.Count > 0) details.Add("Files: " + string.Join(", ", files));
@@ -331,12 +305,44 @@ namespace DacEqSwitcher
             tip.SetToolTip(info, string.Join("\n", parts.Concat(details).Distinct()));
         }
 
+        void Export()
+        {
+            if (editing == null) return;
+            Save();
+            using (var dlg = new SaveFileDialog { Title = "Export “" + editing + "”", FileName = editing + ".txt", DefaultExt = "txt", Filter = "Equalizer APO configuration (*.txt)|*.txt|All files (*.*)|*.*" })
+            {
+                if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+                try
+                {
+                    File.WriteAllText(dlg.FileName, CurrentText().Replace("\r\n", "\n").Replace("\n", "\r\n"), new System.Text.UTF8Encoding(false));
+                    // files the EQ uses (impulse responses, includes) go next to it, where its relative paths find them
+                    var files = Core.Profiles.Files(editing);
+                    string dir = Path.GetDirectoryName(dlg.FileName);
+                    int copied = 0;
+                    foreach (var f in files)
+                    {
+                        string to = Path.Combine(dir, f);
+                        if (File.Exists(to)) continue;
+                        Directory.CreateDirectory(Path.GetDirectoryName(to));
+                        File.Copy(Path.Combine(Core.Profiles.FilesDir(editing), f), to);
+                        copied++;
+                    }
+                    if (files.Count > 0)
+                        MessageBox.Show(FindForm(), "Exported, with the " + files.Count + " file" + (files.Count == 1 ? "" : "s") + " it uses next to it" +
+                            (copied < files.Count ? " (" + (files.Count - copied) + " already there were left as they were)" : "") + ".", Program.Name);
+                }
+                catch (Exception ex) { Shell.Error(ex.Message); }
+            }
+        }
+
         void FilesMenu()
         {
             if (editing == null) return;
             var m = Theme.Menu();
             var files = Core.Profiles.Files(editing);
-            m.Items.Add("Add file…", null, (s, e) => AddFiles());
+            var add = m.Items.Add("Add impulse response…", null, (s, e) => AddFiles());
+            add.Enabled = doc != null;
+            add.ToolTipText = "Adds a convolution (WAV, FLAC …) to the channel shown (All, Left or Right)";
             if (files.Count > 0)
             {
                 m.Items.Add(new ToolStripSeparator());
@@ -345,11 +351,15 @@ namespace DacEqSwitcher
                     string file = f;
                     var item = new ToolStripMenuItem(file);
                     item.DropDown = Theme.Menu();
-                    item.DropDownItems.Add("Insert in the EQ", null, (s, e) => InsertLine(file));
+                    if (doc != null && AudioFile.IsAudio(file))
+                        item.DropDownItems.Add("Use again (convolution on the channel shown)", null, (s, e) => InsertLine(file));
                     item.DropDownItems.Add("Remove", null, (s, e) =>
                     {
                         if (MessageBox.Show(FindForm(), "Remove “" + file + "” from this EQ?", Program.Name, MessageBoxButtons.OKCancel) != DialogResult.OK) return;
                         try { Core.Profiles.RemoveFile(editing, file); } catch (Exception ex) { Shell.Error(ex.Message); return; }
+                        if (doc != null)
+                            foreach (var bl in doc.Blocks) bl.Other.RemoveAll(l => EqText.CommandOf(l) == "Convolution" && l.Substring(l.IndexOf(':') + 1).Trim() == file);
+                        if (doc != null) { loading = true; eqEd.Load(doc, eqEd.Block); loading = false; Save(); }
                         if (editing == Core.ActiveProfile) Core.Changed();
                         Analyse();
                     });
@@ -363,8 +373,8 @@ namespace DacEqSwitcher
         {
             using (var dlg = new OpenFileDialog
             {
-                Title = "Add files to “" + editing + "”", Multiselect = true,
-                Filter = "Impulse responses (*.wav;*.flac;*.ogg;*.aiff;*.w64;*.caf)|*.wav;*.flac;*.ogg;*.oga;*.aif;*.aiff;*.w64;*.rf64;*.caf|Equalizer APO files (*.txt)|*.txt|All files (*.*)|*.*",
+                Title = "Add impulse responses to “" + editing + "”", Multiselect = true,
+                Filter = "Impulse responses (*.wav;*.flac;*.ogg;*.aiff;*.w64;*.caf)|*.wav;*.flac;*.ogg;*.oga;*.aif;*.aiff;*.w64;*.rf64;*.caf|All files (*.*)|*.*",
             })
             {
                 if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
@@ -373,43 +383,41 @@ namespace DacEqSwitcher
                     try { InsertLine(Core.Profiles.AddFile(editing, f)); }
                     catch (Exception ex) { Shell.Error(Path.GetFileName(f) + ": " + ex.Message); }
                 }
-                if (editing == Core.ActiveProfile && !dirty) Core.Changed();
+                Save();
+                if (editing == Core.ActiveProfile) Core.Changed();
             }
         }
 
-        /// Adds "Convolution: file" (audio) or "Include: file" (text) on a new line at the caret.
+
+        /// Adds an impulse response to the channel shown (a convolution is per channel and linear).
         void InsertLine(string file)
         {
-            string line = (AudioFile.IsAudio(file) ? "Convolution: " : "Include: ") + file;
-            int at = editor.SelectionStart;
-            string t = editor.Text;
-            int lineStart = at > 0 ? t.LastIndexOf('\n', Math.Max(0, at - 1)) + 1 : 0;
-            int lineEnd = t.IndexOf('\n', at); if (lineEnd < 0) lineEnd = t.Length;
-            bool emptyLine = t.Substring(lineStart, lineEnd - lineStart).Trim().Length == 0;
-            string insert = emptyLine ? line : "\r\n" + line;
-            int pos = emptyLine ? lineStart : lineEnd;
-            editor.Text = t.Substring(0, pos) + insert + t.Substring(pos);
-            editor.SelectionStart = pos + insert.Length;
-            editor.Focus();
+            if (doc == null || !AudioFile.IsAudio(file)) return;
+            doc.Blocks[eqEd.Block].Other.Add("Convolution: " + file);
+            loading = true;
+            eqEd.Load(doc, eqEd.Block);
+            loading = false;
+            ScheduleSave();
+            Analyse();
         }
 
         public override bool CanLeave()
         {
-            if (!dirty || editing == null) return true;
-            var r = MessageBox.Show(FindForm(), "Save changes to “" + editing + "”?", Program.Name, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-            if (r == DialogResult.Cancel) return false;
-            if (r == DialogResult.Yes) Save(); else SetDirty(false);
+            if (dirty && editing != null) Save();   // changes are saved as they're made; save what's pending
             return true;
         }
 
         public void Save()
         {
-            if (editing == null || !dirty) return;
-            try { Core.Profiles.Save(editing, Composed()); }
+            saveTimer.Stop();
+            if (editing == null) return;
+            string text = CurrentText();
+            if (text == savedText) { SetDirty(false); return; }
+            try { Core.Profiles.Save(editing, text); }
             catch (Exception ex) { Shell.Error(ex.Message); return; }
+            savedText = text;
             SetDirty(false);
             if (editing == Core.ActiveProfile) Core.Changed();   // Equalizer APO picks it up now
-            Analyse();
         }
 
         void New()
@@ -418,10 +426,8 @@ namespace DacEqSwitcher
             string name = Shell.Prompt("Name for the new EQ:", "New EQ");
             if (name == null) return;
             name = Core.Profiles.UniqueName(name);
-            Core.Profiles.Save(name, "Preamp: 0 dB\r\n# Filter: ON PK Fc 1000 Hz Gain -3 dB Q 1.41\r\n");
+            Core.Profiles.Save(name, EqDoc.AutoMarker + "\r\nPreamp: 0 dB\r\n");
             Reload(name);
-            editor.Focus();
-            editor.SelectAll();
         }
 
         void Import()

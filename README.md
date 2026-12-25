@@ -9,11 +9,12 @@ A small Windows tray app for Topping DACs that:
   can change is in the app;
 - notices whenever Equalizer APO drops off the DAC (a reconnect as a new Windows device,
   a Windows or driver update, an uninstall) and puts it back the way it was set up;
-- edits each EQ as **Both channels / Left / Right** blocks, with a per-EQ **Swap L/R** switch that
-  swaps the music before the EQ so each side keeps its own EQ;
+- edits EQs with **sliders, like Peace**: a column per filter (every Equalizer APO filter type,
+  typed or dragged values), an **automatic preamp** measured from the real combined response,
+  optional **Left / Right** tabs on top of All channels, and a per-EQ **Swap L/R** switch;
 - has a one-click **EQ on/off** switch (Home, tray menu, or middle-click the tray icon);
-- lets you import, type or paste EQs (Peace, Equalizer APO, AutoEQ, REW, convolution impulse
-  responses) with a live response graph. Every Equalizer APO command works, and the graph and
+- imports and exports EQs (Peace, Equalizer APO, AutoEQ, REW, convolution impulse
+  responses), with a live response graph on Home. Every Equalizer APO command works, and the graph and
   clipping check follow Equalizer APO's own maths (ported from its source and tested against an
   independent implementation): all filter types, GraphicEQ's FIR, Convolution, Delay, Copy,
   channels, Include, Stage and If/Eval expressions, at the sample rate your DAC runs at.

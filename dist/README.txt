@@ -20,8 +20,8 @@ GETTING STARTED
      click "More info", then "Run anyway".
   2. Home: click "Set up" at the bottom (asks for administrator permission once).
   3. EQ profiles (second icon on the left): Import your EQs (Peace .peace, Equalizer APO / AutoEQ / REW .txt,
-     or an impulse response .wav/.flac for convolution), or click New and type or paste
-     Equalizer APO commands. The graph shows the result and warns if it could clip.
+     or an impulse response .wav/.flac for convolution), or click New and build one with
+     the sliders (see THE EQ EDITOR). Home shows the response graph.
   4. Home > EQ > New rule: add rules such as "Output is Headphones -> use EM6L".
      Rules are checked top to bottom (reorder them on the Rules page); the first
      match wins. To change a rule's EQ, click it on Home and pick another saved EQ
@@ -45,36 +45,59 @@ DAC CONTROLS
   toppingctl marks DX1 II control as tested on one unit, so the app asks once before
   sending anything to a DX1 II.
 
+THE EQ EDITOR
+  Each EQ is edited with sliders, like Peace. Changes are saved, and heard if that EQ is
+  playing, as you make them.
+    - Preamp: drag, scroll or type. "Auto" sets it for you: it measures the combined
+      response of every filter on both channels (overlapping boosts add up exactly as
+      they really do, not by adding gains), up to the top frequency your DAC's sample
+      rate allows, and lowers the preamp just enough that nothing goes above 0 dB.
+      "Peak" under it shows the loudest frequency after the EQ.
+    - One column per filter: type, a gain slider, and boxes to type the gain, frequency
+      and Q. In a box: Enter applies, Esc undoes, the wheel nudges (Shift: finer), and
+      "1.2k" means 1200. On the slider: double-click for 0 dB. The dot switches a filter
+      off without removing it; x removes it. "Add filter" puts a new one in the widest
+      gap.
+    - Every filter type Equalizer APO has: peak, low/high shelf, low/high-pass,
+      band-pass, notch and all-pass. The width can be a Q, a bandwidth in octaves, a
+      shelf slope in dB/oct, or Equalizer APO's fixed default. Shelves can use the centre
+      or corner frequency. Switching between these keeps the sound the same.
+    - GraphicEQ, Convolution, Delay and other commands from imported files show as cards
+      next to the filters: they're kept as they were imported, and x removes them.
+    - Export saves the EQ as an Equalizer APO .txt file (plus any files it uses).
+    - An imported EQ that mixes channels or branches (Copy, If, Include …) plays exactly
+      as imported but can't be shown as sliders: edit the file and import it again.
+
 LEFT, RIGHT AND SWAP L/R
-  Each EQ has three blocks: Both channels, Left and Right (tabs above the editor).
-  Left and Right always mean your left and right speaker or earpiece.
-    - Swap L/R (EQ profiles page, next to the tabs) swaps the music's left and right
-      channels before the EQ, e.g. for IEMs worn the other way round. Each side keeps its
-      own EQ. It belongs to that EQ: it only applies when a rule picks that EQ (so each
-      output can differ), and stays while the EQ switch is off. Home shows "L/R swapped".
-    - EQs that use Copy, If, Include or other channels than left/right are kept as one
-      block, as splitting them could change what they do.
+  Every EQ has an "All channels" tab. "+ Left / Right" adds a tab for one side only: it
+  starts empty and adds to the All channels EQ, which stays as it is. Right-click a tab
+  to remove it. Left and Right always mean your left and right speaker or earpiece.
+    - Swap L/R (top right of the editor) swaps the music's left and right channels
+      before the EQ, e.g. for IEMs worn the other way round. Each side keeps its own EQ.
+      It belongs to that EQ: it only applies when a rule picks that EQ (so each output
+      can differ), and stays while the EQ switch is off. Home shows "L/R swapped".
 
 EQUALIZER APO COMMANDS
   An EQ can use anything Equalizer APO understands: Preamp, Filter (PK/PEQ/Modal, LP/HP,
   LPQ/HPQ, BP, NO, AP, LS/HS, LSC/HSC with Q, BW Oct or slope, LS/HS 6dB/12dB, IIR with
   your own coefficients), GraphicEQ, Convolution, Delay, Copy, Channel, Stage, Include,
   Device, If/ElseIf/Else/EndIf, Eval and `inline expressions`, VSTPlugin and
-  LoudnessCorrection. The app passes your text to Equalizer APO unchanged.
+  LoudnessCorrection, and importing passes them to Equalizer APO unchanged.
     - The graph and clipping check follow Equalizer APO's own maths (ported from its
       source): every filter type, GraphicEQ's minimum-phase FIR, convolution impulse
       responses (WAV and FLAC), Delay/Copy (crossfeed), channels, expressions and Ifs.
       VST plug-ins and loudness correction run but can't be drawn; the note under the
-      graph says so, and lists anything Equalizer APO would skip.
-    - Filters depend on the sample rate. The graph uses the rate Windows runs your DAC
-      at (Sound settings > your DAC > Format); pick another rate under the graph to check.
+      editor says so, and lists anything Equalizer APO would skip.
+    - Filters depend on the sample rate. Everything uses the rate Windows runs your DAC
+      at (Sound settings > your DAC > Format).
     - Convolution impulse responses must match the DAC's sample rate, or Equalizer APO
       skips them. Use "If: sampleRate == 44100" ... "EndIf:" to pick one per rate.
     - Files an EQ uses (impulse responses, included files) are kept with it: importing
-      brings them along, and the Files button adds or removes them. The EQ and its files
+      brings them along, and the Files button adds (as a convolution on the tab shown)
+      or removes impulse responses. The EQ and its files
       are copied into Equalizer APO's config folder when it's in use.
     - Equalizer APO's command names are case-sensitive ("preamp:" is ignored); importing
-      corrects them, and the editor flags lines Equalizer APO won't read.
+      corrects them, and the note under the editor flags lines Equalizer APO won't read.
 
 IF EQUALIZER APO IS REMOVED FROM THE DAC
   Equalizer APO is installed on a Windows playback device, not on the DAC itself. It can
