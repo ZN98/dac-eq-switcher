@@ -17,7 +17,6 @@ namespace DacEqSwitcher
         readonly Label lblPlayingCaption, lblProfile, lblRule;
         readonly Switch swEq, swSwap;
         readonly ResponseGraph graph;
-        readonly Btn btnEditEq;
         // rules
         readonly FlowLayoutPanel ruleList;
         readonly Btn btnNewRule;
@@ -79,10 +78,9 @@ namespace DacEqSwitcher
 
             // ------------------------------------------------------------ hero
             var hero = new Card { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 8, 12), Padding = new Padding(22, 18, 22, 14) };
-            var heroGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
+            var heroGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0) };
             heroGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             heroGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            heroGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             var top = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Margin = new Padding(0) };
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -107,26 +105,9 @@ namespace DacEqSwitcher
             top.Controls.Add(switches, 1, 0);
             heroGrid.Controls.Add(top, 0, 0);
 
-            graph = new ResponseGraph { Simple = true, Dock = DockStyle.Fill, Margin = new Padding(0, 6, 0, 4), MinimumSize = new Size(0, 90) };
+            // the graph draws its own 20 Hz / 1 kHz / 20 kHz labels under the curve, each at its true place on the log axis
+            graph = new ResponseGraph { Simple = true, Dock = DockStyle.Fill, Margin = new Padding(0, 6, 0, 0), MinimumSize = new Size(0, 90) };
             heroGrid.Controls.Add(graph, 0, 1);
-
-            var axis = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, AutoSize = true, Margin = new Padding(0) };
-            axis.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            axis.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            axis.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            axis.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var a20 = Ui.Text("20 Hz", Theme.Small, Theme.Muted);
-            var a1k = Ui.Text("1 kHz", Theme.Small, Theme.Muted);
-            a1k.Anchor = AnchorStyles.None;
-            var a20k = Ui.Text("20 kHz", Theme.Small, Theme.Muted);
-            btnEditEq = new Btn("Edit EQ", Btn.Kinds.Link) { Height = 22, Margin = new Padding(18, 0, 0, 0) };
-            btnEditEq.Width = btnEditEq.GetPreferredSize(Size.Empty).Width;
-            btnEditEq.Click += (s, e) => Shell.EditProfile(Core.ActiveProfile);
-            axis.Controls.Add(a20, 0, 0);
-            axis.Controls.Add(a1k, 1, 0);
-            axis.Controls.Add(a20k, 2, 0);
-            axis.Controls.Add(btnEditEq, 3, 0);
-            heroGrid.Controls.Add(axis, 0, 2);
             hero.Controls.Add(heroGrid);
             grid.Controls.Add(hero, 0, 1);
             grid.SetColumnSpan(hero, 2);
@@ -287,7 +268,6 @@ namespace DacEqSwitcher
                              : Core.ActiveRule != null ? "Rule: " + Core.RuleText(Core.ActiveRule) : "No rule matches";
             }
             RefreshGraph();
-            btnEditEq.Visible = !string.IsNullOrEmpty(Core.ActiveProfile);
             RefreshRules();
 
             // volume + settings
@@ -329,11 +309,52 @@ namespace DacEqSwitcher
                     Margin = new Padding(0, 0, 0, 8),
                     AccessibleName = Core.RuleText(r) + ": " + r.Profile,
                 };
-                it.Click += (s, e) => { if (RulesPage.EditRule(Core, Shell, rule)) RefreshState(); };
+                it.Click += (s, e) => ShowEqMenu(rule, it);
+                new ToolTip().SetToolTip(it, "Choose the EQ for this rule");
                 ruleList.Controls.Add(it);
             }
             ruleList.ResumeLayout();
             SizeRuleItems();
+        }
+
+        /// The rule's EQ menu: every saved EQ (the current one highlighted), then editing.
+        void ShowEqMenu(Rule rule, RuleItem anchor)
+        {
+            var m = Theme.Menu();
+            var bold = new Font(m.Font, FontStyle.Bold);
+            Action<string, string> add = (text, profile) =>
+            {
+                bool cur = (rule.Profile ?? "") == profile;
+                var it = new ToolStripMenuItem(text) { ForeColor = cur ? Theme.Accent : profile == "" ? Theme.Muted : Theme.Text };
+                if (cur) it.Font = bold;
+                it.Click += (s, e) => SetRuleProfile(rule, profile);
+                m.Items.Add(it);
+            };
+            foreach (var p in Core.Profiles.Names()) add(p, p);
+            add("No EQ", "");
+            m.Items.Add(new ToolStripSeparator());
+            if (!string.IsNullOrEmpty(rule.Profile))
+            {
+                var edit = new ToolStripMenuItem("Edit " + rule.Profile + "…") { ForeColor = Theme.Text };
+                string name = rule.Profile;
+                edit.Click += (s, e) => Shell.EditProfile(name);
+                m.Items.Add(edit);
+            }
+            var cond = new ToolStripMenuItem("Edit rule…") { ForeColor = Theme.Text };
+            cond.Click += (s, e) => { if (RulesPage.EditRule(Core, Shell, rule)) RefreshState(); };
+            m.Items.Add(cond);
+            m.Closed += (s, e) => BeginInvoke((Action)(() => { m.Dispose(); bold.Dispose(); }));
+            m.MinimumSize = new Size(anchor.Width, 0);
+            m.Show(anchor, anchor.MenuPoint);
+        }
+
+        void SetRuleProfile(Rule rule, string profile)
+        {
+            if ((rule.Profile ?? "") == profile || !Core.Settings.Rules.Contains(rule)) return;
+            rule.Profile = profile;
+            Core.SaveSettings();
+            Core.Changed();
+            RefreshState();
         }
 
         void SizeRuleItems()

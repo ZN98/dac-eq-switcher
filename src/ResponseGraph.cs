@@ -10,7 +10,7 @@ namespace DacEqSwitcher
     sealed class ResponseGraph : Control
     {
         EqText.Response data;
-        public bool Simple;   // Home: no grid labels, zero line only
+        public bool Simple;   // Home: zero line only, with 20 Hz / 1 kHz / 20 kHz under the curve
 
         public ResponseGraph()
         {
@@ -28,7 +28,9 @@ namespace DacEqSwitcher
             g.Clear(BackColor);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float sc = g.DpiX / 96f;
-            float L = (Simple ? 4 : 34) * sc, T = 8 * sc, Rm = (Simple ? 4 : 8) * sc, B = (Simple ? 6 : 18) * sc;
+            var axisFont = Simple ? Theme.Small : null;
+            float axisH = Simple ? TextRenderer.MeasureText("20 kHz", axisFont).Height : 0;
+            float L = (Simple ? 2 : 34) * sc, T = 8 * sc, Rm = (Simple ? 2 : 8) * sc, B = Simple ? 8 * sc + axisH : 18 * sc;
             float W = Width - L - Rm, H = Height - T - B;
             if (W < 20 || H < 20) return;
 
@@ -47,7 +49,16 @@ namespace DacEqSwitcher
             using (var zero = new Pen(Theme.Track) { DashPattern = new[] { 3f, 5f } })
             using (var txt = new SolidBrush(ForeColor))
             {
-                if (Simple) g.DrawLine(zero, L, Y(0), L + W, Y(0));
+                if (Simple)
+                {
+                    g.DrawLine(zero, L, Y(0), L + W, Y(0));
+                    // the curve runs exactly from 20 Hz (left edge) to 20 kHz (right edge); 1 kHz sits at its log position
+                    int ty = (int)(T + H + 8 * sc), th = (int)Math.Ceiling(axisH), half = (int)(60 * sc);
+                    var flags = TextFormatFlags.Top | TextFormatFlags.SingleLine;
+                    Theme.DrawText(g, "20 Hz", axisFont, Theme.Muted, new Rectangle((int)L, ty, half * 2, th), flags | TextFormatFlags.Left);
+                    Theme.DrawText(g, "1 kHz", axisFont, Theme.Muted, new Rectangle((int)X(1000) - half, ty, half * 2, th), flags | TextFormatFlags.HorizontalCenter);
+                    Theme.DrawText(g, "20 kHz", axisFont, Theme.Muted, new Rectangle((int)(L + W) - half * 2, ty, half * 2, th), flags | TextFormatFlags.Right);
+                }
                 else
                 {
                     int step = hi - lo > 36 ? 12 : 6;

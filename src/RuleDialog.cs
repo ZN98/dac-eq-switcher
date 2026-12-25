@@ -12,21 +12,16 @@ namespace DacEqSwitcher
         readonly AppCore core;
         readonly Rule rule;
         readonly FlowLayoutPanel rows;
-        readonly ComboBox cboProfile;
+        readonly Dropdown cboProfile;
         readonly Dictionary<string, int> now;
         public bool DeleteRequested { get; private set; }
 
-        sealed class Item
+        static Dropdown Combo(int width)
         {
-            public object Key;
-            public string Text;
-            public override string ToString() { return Text; }
+            return new Dropdown { Width = width, Height = 34, Radius = 8 };
         }
 
-        static ComboBox Combo(int width)
-        {
-            return new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = width, FlatStyle = FlatStyle.Flat, BackColor = Theme.Inset, ForeColor = Theme.Text, Font = Theme.Body };
-        }
+        static KeyValuePair<object, string> KV(object k, string t) { return new KeyValuePair<object, string>(k, t); }
 
         public RuleDialog(AppCore core, Rule rule, bool existing)
         {
@@ -62,9 +57,9 @@ namespace DacEqSwitcher
             col.Controls.Add(Ui.Text("use this EQ", Theme.Body, Theme.Muted));
             cboProfile = Combo(300);
             cboProfile.Margin = new Padding(0, 6, 0, 0);
-            cboProfile.Items.Add(new Item { Key = "", Text = "No EQ" });
-            foreach (var p in core.Profiles.Names()) cboProfile.Items.Add(new Item { Key = p, Text = p });
-            cboProfile.SelectedItem = cboProfile.Items.Cast<Item>().FirstOrDefault(i => (string)i.Key == rule.Profile) ?? cboProfile.Items[0];
+            cboProfile.SetItems(core.Profiles.Names().Select(p => KV(p, p)).Concat(new[] { KV("", "No EQ") }));
+            cboProfile.SelectKey(rule.Profile ?? "");
+            if (cboProfile.SelectedIndex < 0) cboProfile.SelectKey("");
             col.Controls.Add(cboProfile);
 
             var ok = new Btn("Save", Btn.Kinds.Accent) { Width = 96, Margin = new Padding(8, 0, 0, 0) };
@@ -99,37 +94,36 @@ namespace DacEqSwitcher
             var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 6) };
             var field = Combo(200);
             var isLbl = Ui.Text("is", Theme.Body, Theme.Muted);
-            isLbl.Margin = new Padding(8, 6, 8, 0);
+            isLbl.Margin = new Padding(8, 9, 8, 0);
             var value = Combo(230);
-            var remove = new Btn("", Btn.Kinds.Ghost) { Text = "✕", Width = 30, Height = 28, Margin = new Padding(6, 0, 0, 0), AccessibleName = "Remove this setting" };
+            var remove = new Btn("", Btn.Kinds.Ghost) { Text = "✕", Width = 30, Height = 34, Margin = new Padding(6, 0, 0, 0), AccessibleName = "Remove this setting" };
             remove.Click += (s, e) => { if (rows.Controls.Count > 1) { rows.Controls.Remove(row); row.Dispose(); } };
 
             var fields = core.Fields.ToList();
             if (c != null && !fields.Any(f => f.Id == c.Field)) fields.Add(new FieldDef { Id = c.Field, Name = c.Field });
-            foreach (var f in fields) field.Items.Add(new Item { Key = f, Text = f.Name });
-            field.SelectedIndexChanged += (s, e) => FillValues(field, value, null);
-            var sel = field.Items.Cast<Item>().FirstOrDefault(i => c != null && ((FieldDef)i.Key).Id == c.Field);
-            field.SelectedItem = sel ?? (field.Items.Count > 0 ? field.Items[0] : null);
+            field.SetItems(fields.Select(f => KV(f, f.Name)));
+            field.Committed += i => FillValues(field, value, null);
+            int sel = c == null ? -1 : fields.FindIndex(f => f.Id == c.Field);
+            field.SelectedIndex = sel >= 0 ? sel : (fields.Count > 0 ? 0 : -1);
             FillValues(field, value, c);
 
             row.Controls.AddRange(new Control[] { field, isLbl, value, remove });
             rows.Controls.Add(row);
         }
 
-        void FillValues(ComboBox field, ComboBox value, Condition c)
+        void FillValues(Dropdown field, Dropdown value, Condition c)
         {
-            value.Items.Clear();
-            var f = field.SelectedItem == null ? null : (FieldDef)((Item)field.SelectedItem).Key;
+            value.SetItems(new KeyValuePair<object, string>[0]);
+            var f = (FieldDef)field.SelectedKey;
             if (f == null) return;
             int cur;
             bool hasCur = now.TryGetValue(f.Id, out cur);
             var vals = f.Values.ToList();
             if (hasCur && !vals.Contains(cur)) vals.Add(cur);
             if (c != null && !vals.Contains(c.Value)) vals.Add(c.Value);
-            foreach (var v in vals)
-                value.Items.Add(new Item { Key = v, Text = f.Format(v) + (hasCur && v == cur ? "   (now)" : "") });
+            value.SetItems(vals.Select(v => KV(v, f.Format(v) + (hasCur && v == cur ? "   (now)" : ""))));
             int want = c != null ? c.Value : hasCur ? cur : (vals.Count > 0 ? vals[0] : 0);
-            value.SelectedItem = value.Items.Cast<Item>().FirstOrDefault(i => (int)i.Key == want);
+            value.SelectKey(want);
         }
 
         bool Collect()
@@ -137,20 +131,20 @@ namespace DacEqSwitcher
             var conds = new List<Condition>();
             foreach (Control row in rows.Controls)
             {
-                var field = (ComboBox)row.Controls[0];
-                var value = (ComboBox)row.Controls[2];
-                if (field.SelectedItem == null || value.SelectedItem == null) continue;
-                var id = ((FieldDef)((Item)field.SelectedItem).Key).Id;
+                var field = (Dropdown)row.Controls[0];
+                var value = (Dropdown)row.Controls[2];
+                if (field.SelectedKey == null || value.SelectedKey == null) continue;
+                var id = ((FieldDef)field.SelectedKey).Id;
                 if (conds.Any(x => x.Field == id))
                 {
                     MessageBox.Show(this, "Each setting can only be used once in a rule.", Program.Name);
                     return false;
                 }
-                conds.Add(new Condition { Field = id, Value = (int)((Item)value.SelectedItem).Key });
+                conds.Add(new Condition { Field = id, Value = (int)value.SelectedKey });
             }
             if (conds.Count == 0) return false;
             rule.Conditions = conds;
-            rule.Profile = (string)((Item)cboProfile.SelectedItem).Key;
+            rule.Profile = (string)(cboProfile.SelectedKey ?? "");
             return true;
         }
     }

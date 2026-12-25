@@ -266,7 +266,16 @@ namespace DacEqSwitcher
             Click += (s, e) => Open();
         }
 
-        public void SetItems(IEnumerable<string> opts) { items.Clear(); items.AddRange(opts); Invalidate(); }
+        public void SetItems(IEnumerable<string> opts) { items.Clear(); items.AddRange(opts); ItemKeys = null; Invalidate(); }
+        /// Optional values behind the items (same order), for dialogs.
+        public List<object> ItemKeys;
+        public object SelectedKey { get { return ItemKeys != null && selected >= 0 && selected < ItemKeys.Count ? ItemKeys[selected] : null; } }
+        public void SetItems(IEnumerable<KeyValuePair<object, string>> opts)
+        {
+            var l = opts.ToList();
+            items.Clear(); items.AddRange(l.Select(x => x.Value)); ItemKeys = l.Select(x => x.Key).ToList(); selected = -1; Invalidate();
+        }
+        public void SelectKey(object k) { selected = ItemKeys == null ? -1 : ItemKeys.FindIndex(x => Equals(x, k)); Invalidate(); }
         public int SelectedIndex { get { return selected; } set { selected = value; Invalidate(); } }
 
         void Open()
@@ -275,7 +284,8 @@ namespace DacEqSwitcher
             for (int i = 0; i < items.Count; i++)
             {
                 int k = i;
-                var it = new ToolStripMenuItem(items[i]) { Checked = i == selected, ForeColor = Theme.Text };
+                var it = new ToolStripMenuItem(items[i]) { Checked = i == selected, ForeColor = i == selected ? Theme.Accent : Theme.Text };
+                if (i == selected) it.Font = new Font(m.Font, FontStyle.Bold);
                 it.Click += (s, e) => { selected = k; Invalidate(); var h = Committed; if (h != null) h(k); };
                 m.Items.Add(it);
             }
@@ -320,7 +330,7 @@ namespace DacEqSwitcher
         }
     }
 
-    /// One rule on Home: its condition, its EQ, and a "Now" tag when it matches.
+    /// One rule on Home: its condition, its EQ (with a chevron: clicking opens the EQ menu), and a "Now" tag when it matches.
     class RuleItem : Btn
     {
         public string Condition = "", Profile = "";
@@ -331,6 +341,9 @@ namespace DacEqSwitcher
             Radius = 10;
             Height = 58;
         }
+
+        /// Where the EQ menu opens: just under the EQ's name.
+        public Point MenuPoint { get { return new Point(0, Height + 2); } }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -352,8 +365,11 @@ namespace DacEqSwitcher
             }
             int w = Width - 2 * pad - pill;
             Theme.DrawText(g, Condition, Theme.Small, Theme.Muted, new Rectangle(pad, (int)(10 * s), w, (int)(18 * s)), TextFormatFlags.Left);
-            Theme.DrawText(g, Profile, Theme.F(11f, FontStyle.Bold), Profile == "No EQ" ? Theme.Muted : Theme.Text,
-                           new Rectangle(pad, (int)(28 * s), w, (int)(22 * s)), TextFormatFlags.Left);
+            var pf = Theme.F(11f, FontStyle.Bold);
+            int chev = (int)(10 * s), gap = (int)(6 * s);
+            int tw = Math.Min(TextRenderer.MeasureText(Profile, pf, Size.Empty, TextFormatFlags.NoPadding).Width, Math.Max(0, w - chev - gap));
+            Theme.DrawText(g, Profile, pf, Profile == "No EQ" ? Theme.Muted : Theme.Text, new Rectangle(pad, (int)(28 * s), tw + 2, (int)(22 * s)), TextFormatFlags.Left);
+            Icons.Paint(g, new Rectangle(pad + tw + gap, (int)(28 * s) + ((int)(20 * s) - chev) / 2, chev, chev), Theme.Muted, Icons.Chevron, 1.6f);
         }
     }
 

@@ -24,7 +24,8 @@ GETTING STARTED
      Equalizer APO commands. The graph shows the result and warns if it could clip.
   4. Home > EQ > New rule: add rules such as "Output is Headphones -> use EM6L".
      Rules are checked top to bottom (reorder them on the Rules page); the first
-     match wins.
+     match wins. To change a rule's EQ, click it on Home and pick another saved EQ
+     from the list (the same menu has "Edit <EQ>..." and "Edit rule...").
   5. Settings (gear icon): tick "Start with Windows". Close the window: the app keeps running in the
      notification area (click its icon to reopen it).
 
