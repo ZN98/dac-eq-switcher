@@ -14,7 +14,7 @@ namespace DacEqSwitcher
         readonly Label lblDevice, lblConn;
         readonly Btn btnPause, btnPower;
         // hero
-        readonly Label lblPlayingCaption, lblProfile, lblRule;
+        readonly Label lblOutput, lblProfile, lblRule;
         readonly Switch swEq;
         readonly ResponseGraph graph;
         // rules
@@ -99,14 +99,26 @@ namespace DacEqSwitcher
             var top = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Margin = new Padding(0) };
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var names = Ui.Column();
-            lblPlayingCaption = Ui.Text("Playing through", Theme.Body, Theme.Muted);
-            lblProfile = Ui.Text("", Theme.F(26f, FontStyle.Bold));
+            // Output: <what the DAC is playing through>
+            // EQ Profile: <the EQ the rules picked>
+            var names = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0), BackColor = Color.Transparent };
+            names.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            names.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var capOut = Ui.Text("Output:", Theme.F(12f), Theme.Muted);
+            var capEq = Ui.Text("EQ Profile:", Theme.F(12f), Theme.Muted);
+            lblOutput = Ui.Text("", Theme.F(12f, FontStyle.Bold));
+            lblProfile = Ui.Text("", Theme.F(12f, FontStyle.Bold));
             lblProfile.AutoEllipsis = true;
+            foreach (var l in new[] { capOut, capEq }) { l.Anchor = AnchorStyles.Left; l.Margin = new Padding(0, 0, 10, 4); }
+            foreach (var l in new[] { lblOutput, lblProfile }) { l.Anchor = AnchorStyles.Left; l.Margin = new Padding(0, 0, 0, 4); }
             lblRule = Ui.Text("", Theme.Body, Theme.Muted);
-            names.Controls.Add(lblPlayingCaption);
-            names.Controls.Add(lblProfile);
-            names.Controls.Add(lblRule);
+            lblRule.Margin = new Padding(0, 4, 0, 0);
+            names.Controls.Add(capOut, 0, 0);
+            names.Controls.Add(lblOutput, 1, 0);
+            names.Controls.Add(capEq, 0, 1);
+            names.Controls.Add(lblProfile, 1, 1);
+            names.Controls.Add(lblRule, 0, 2);
+            names.SetColumnSpan(lblRule, 2);
             top.Controls.Add(names, 0, 0);
             heroGrid.Controls.Add(top, 0, 0);
 
@@ -246,6 +258,8 @@ namespace DacEqSwitcher
 
             // hero
             swEq.Checked = Core.EqOn;
+            lblOutput.Text = OutputText(vals, connected);
+            lblOutput.ForeColor = connected ? Theme.Text : Theme.Muted;
             if (!Core.EqOn)
             {
                 lblProfile.Text = "Off";
@@ -256,10 +270,13 @@ namespace DacEqSwitcher
             {
                 lblProfile.Text = string.IsNullOrEmpty(Core.ActiveProfile) ? "No EQ" : Core.ActiveProfile;
                 lblProfile.ForeColor = string.IsNullOrEmpty(Core.ActiveProfile) ? Theme.Muted : Theme.Text;
-                lblRule.Text = (!connected ? (Core.ActiveProfile == null ? m.Status : "Kept while the DAC is away")
-                             : Core.ActiveRule != null ? "Rule: " + Core.RuleText(Core.ActiveRule) : "No rule matches")
-                             + (Core.SwapOn ? "  ·  L/R swapped" : "");
+                var notes = new List<string>();
+                if (!connected && Core.ActiveProfile != null) notes.Add("Kept while the DAC is away");
+                else if (connected && Core.ActiveRule == null) notes.Add("No rule matches");
+                if (Core.SwapOn) notes.Add("L/R swapped");
+                lblRule.Text = string.Join("  ·  ", notes);
             }
+            lblRule.Visible = lblRule.Text.Length > 0;
             RefreshGraph();
             RefreshRules();
 
@@ -267,6 +284,19 @@ namespace DacEqSwitcher
             RefreshVolume(vals, connected);
             RefreshSettings(vals, connected);
             RefreshFooter(vals);
+        }
+
+        /// The output the DAC is playing through, as the DAC reports it.
+        string OutputText(Dictionary<string, int> vals, bool connected)
+        {
+            if (!connected) return Core.Monitor.Paused ? "— (paused)" : "— (DAC not connected)";
+            foreach (var id in new[] { Dx1Protocol.Output, "dx5.outputType" })
+            {
+                int v;
+                var f = Core.Field(id);
+                if (f != null && vals.TryGetValue(id, out v)) return f.Format(v);
+            }
+            return "—";
         }
 
         void RefreshGraph()
