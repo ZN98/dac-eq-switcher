@@ -48,8 +48,8 @@ DAC CONTROLS
 THE EQ EDITOR
   Each EQ is edited with sliders, like Peace. Changes are saved, and heard if that EQ is
   playing, as you make them.
-    - Preamp (top left): type a value, or scroll over it. The "A" button sets it for you
-      (the box then shows the value it chose and can't be typed in until A is off): it measures the combined
+    - Preamp (top left): type a value, or scroll over it. The "Auto" button sets it for you
+      (the box then shows the value it chose and can't be typed in until Auto is off): it measures the combined
       response of every filter on both channels (overlapping boosts add up exactly as
       they really do, not by adding gains), up to the top frequency your DAC's sample
       rate allows, and lowers the preamp just enough that nothing goes above 0 dB.
@@ -75,7 +75,8 @@ THE EQ EDITOR
 
 LEFT, RIGHT AND SWAP L/R
   Every EQ starts with one "All" tab. "+" adds another tab: All, Left or Right, as many
-  of each as you like (a second Left is "Left 2"). Each starts empty and applies on top
+  of each as you like (a second Left is "Left 2"). Each starts with six flat filters (63 Hz to
+  6.3 kHz, 0 dB) and applies on top
   of the tabs before it, in order; its preamp box sets that tab's level. Right-click a
   tab to remove it. Left and Right always mean your left and right speaker or earpiece.
     - Swap L/R (top right of the editor) swaps the music's left and right channels

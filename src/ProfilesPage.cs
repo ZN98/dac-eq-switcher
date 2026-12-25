@@ -361,7 +361,9 @@ namespace DacEqSwitcher
             string name = Shell.Prompt("Name for the new EQ:", "New EQ");
             if (name == null) return;
             name = Core.Profiles.UniqueName(name);
-            Core.Profiles.Save(name, EqDoc.AutoMarker + "\r\nPreamp: 0 dB\r\n");
+            var fresh = new EqDoc { AutoPreamp = true };
+            fresh.Blocks[0] = EqBlock.WithDefaultFilters("all");
+            Core.Profiles.Save(name, fresh.ToText());
             Reload(name);
         }
 

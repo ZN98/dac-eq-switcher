@@ -389,7 +389,8 @@ namespace DacEqSwitcher
             for (int i = 0; i < 5; i++) header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            btnAuto = new Btn("A", Btn.Kinds.Inset) { Size = new Size((int)(30 * s), (int)(28 * s)), Radius = 7, Font = Theme.F(9.5f, FontStyle.Bold), AccessibleName = "Automatic preamp" };
+            btnAuto = new Btn("Auto", Btn.Kinds.Inset) { Height = (int)(28 * s), Radius = 7, Font = Theme.F(9.5f, FontStyle.Bold), AccessibleName = "Automatic preamp" };
+            btnAuto.Width = TextRenderer.MeasureText("Auto", btnAuto.Font).Width + (int)(20 * s);
             btnAuto.Anchor = AnchorStyles.Left;
             btnAuto.Margin = new Padding(0, 0, (int)(8 * s), 0);
             btnAuto.Click += (o, e) =>
@@ -430,13 +431,13 @@ namespace DacEqSwitcher
             // the columns scroll sideways with the app's own slim scroll bar (and Shift + wheel)
             var stripArea = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0), Padding = new Padding(0), BackColor = Theme.Card };
             stripArea.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            stripArea.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            stripArea.RowStyles.Add(new RowStyle(SizeType.Absolute, (int)(18 * s)));   // the scroll bar's row: fixed, so it never squeezes the filters
             view = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Card };
             strip = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0), Padding = new Padding(0), BackColor = Theme.Card, Location = Point.Empty };
             view.Controls.Add(strip);
             view.Resize += (o, e) => { SizeColumns(); UpdateScroll(); };
             strip.SizeChanged += (o, e) => UpdateScroll();
-            scroll = new SlimScroll { Dock = DockStyle.Fill, Margin = new Padding(0, (int)(8 * s), (int)(8 * s), 0) };
+            scroll = new SlimScroll { Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom, Margin = new Padding(0, 0, (int)(8 * s), 0) };
             scroll.Scrolled += v => ScrollTo(v);
             stripArea.Controls.Add(view, 0, 0);
             stripArea.Controls.Add(scroll, 0, 1);
@@ -510,7 +511,7 @@ namespace DacEqSwitcher
                 string ch = Channels[c];
                 m.Items.Add(ChannelNames[c], null, (o, e) =>
                 {
-                    doc.Blocks.Add(new EqBlock { Channel = ch });
+                    doc.Blocks.Add(EqBlock.WithDefaultFilters(ch));
                     block = -1;
                     ShowBlock(doc.Blocks.Count - 1);
                 });

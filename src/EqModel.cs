@@ -290,6 +290,15 @@ namespace DacEqSwitcher
 
         public bool IsEmpty { get { return Preamp == 0 && Filters.Count == 0 && Other.All(l => l.Trim().Length == 0); } }
 
+        /// A new tab: six peak filters at 0 dB (no change to the sound until one is moved).
+        public static readonly double[] DefaultFrequencies = { 63, 160, 400, 1000, 2500, 6300 };
+        public static EqBlock WithDefaultFilters(string channel)
+        {
+            var b = new EqBlock { Channel = channel };
+            foreach (var fc in DefaultFrequencies) b.Filters.Add(new EqFilter { Type = FilterType.Peak, Mode = 'Q', Fc = fc, Gain = 0, Q = 1.41 });
+            return b;
+        }
+
         public EqBlock Clone()
         {
             return new EqBlock { Channel = Channel, Preamp = Preamp, Filters = Filters.Select(f => f.Clone()).ToList(), Other = new List<string>(Other) };
